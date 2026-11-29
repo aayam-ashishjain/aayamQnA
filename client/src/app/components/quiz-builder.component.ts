@@ -226,9 +226,20 @@ function parseQuizCsv(
               (click)="ADSQuizMaster.setStageLeaderboard(!ADSQuizMaster.stageLeaderboard())">
               {{ ADSQuizMaster.stageLeaderboard() ? 'Hide Leaderboard' : 'Show Leaderboard' }}
             </button>
+            <button
+              type="button"
+              class="export-btn"
+              [disabled]="downloadingScorecard() || !ADSQuizMaster.joinCode()"
+              (click)="downloadScorecard()">
+              {{ downloadingScorecard() ? 'Downloading...' : '↓ Download Scorecard' }}
+            </button>
             <button type="button" class="danger-btn" (click)="resetScores()">Reset Quiz</button>
           </div>
         </div>
+
+        @if (scorecardError()) {
+          <div class="inline-err">{{ scorecardError() }}</div>
+        }
 
         @if (ADSQuizMaster.quizAutoState().running) {
           <div class="auto-live-deck">
@@ -627,6 +638,17 @@ function parseQuizCsv(
       font-weight: 700;
     }
     .stage-btn.active { background: #38bdf8; color: #0f172a; }
+    .export-btn {
+      background: #064e3b;
+      color: #a7f3d0;
+      border: 1px solid #10b981;
+      border-radius: 6px;
+      padding: 0.4rem 0.75rem;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .export-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .danger-btn {
       background: #7f1d1d;
       color: #fecaca;
@@ -978,6 +1000,8 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
   saving = signal(false);
   formError = signal<string | null>(null);
   phaseSecondsLeft = signal<number | null>(null);
+  downloadingScorecard = signal(false);
+  scorecardError = signal<string | null>(null);
 
   csvFileName = signal<string | null>(null);
   csvRows = signal<ParsedCsvQuestion[]>([]);
@@ -1279,6 +1303,19 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
 
   async deleteQuestion(pollId: string): Promise<void> {
     await this.ADSQuizMaster.deletePoll(pollId);
+  }
+
+  async downloadScorecard(): Promise<void> {
+    if (this.downloadingScorecard()) return;
+    this.scorecardError.set(null);
+    this.downloadingScorecard.set(true);
+    try {
+      await this.ADSQuizMaster.downloadScorecardCsv();
+    } catch (err: any) {
+      this.scorecardError.set(err?.error?.error || 'Could not download scorecard CSV.');
+    } finally {
+      this.downloadingScorecard.set(false);
+    }
   }
 
   async resetScores(): Promise<void> {

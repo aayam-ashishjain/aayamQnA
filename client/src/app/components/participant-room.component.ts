@@ -38,7 +38,7 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
         <form (ngSubmit)="ask()" class="card ask-box">
           <textarea [(ngModel)]="questionText" name="q" rows="3" maxlength="300" placeholder="Ask the speaker..." required></textarea>
           <div class="ask-row">
-            <input [(ngModel)]="authorName" name="author" maxlength="40" placeholder="Your name (optional)" />
+            <input [(ngModel)]="authorName" (ngModelChange)="onAuthorNameChange($event)" name="author" maxlength="40" placeholder="Your name (optional)" />
             <button type="submit" class="primary-btn">Send</button>
           </div>
         </form>
@@ -90,7 +90,29 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
 
             @if (poll.type === 'multiple_choice' || poll.type === 'quiz') {
               @if (poll.type === 'quiz') {
-                <input [(ngModel)]="authorName" name="quizPlayer" class="player-input" placeholder="Your leaderboard name" />
+                <div class="player-name-box" [class.missing]="!hasValidQuizName()">
+                  <div class="player-name-label">
+                    <label for="quizPlayerInput">Your Name <span class="req-star">*</span></label>
+                    @if (hasValidQuizName()) {
+                      <span class="name-ok">✓ Ready to answer</span>
+                    } @else {
+                      <span class="name-req">Required to take the quiz</span>
+                    }
+                  </div>
+                  <input
+                    id="quizPlayerInput"
+                    [(ngModel)]="authorName"
+                    (ngModelChange)="onAuthorNameChange($event)"
+                    name="quizPlayer"
+                    maxlength="40"
+                    class="player-input"
+                    [class.invalid]="!hasValidQuizName()"
+                    placeholder="Enter your name to unlock quiz answers"
+                    required />
+                  @if (quizNameError()) {
+                    <div class="name-err">{{ quizNameError() }}</div>
+                  }
+                </div>
               }
               <div class="options-stack">
                 @for (opt of poll.options; track opt._id) {
@@ -98,7 +120,8 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
                     class="option-btn"
                     [class.selected]="selectedOptionId() === opt._id"
                     [class.correct]="poll.type === 'quiz' && poll.status === 'locked' && opt.isCorrect"
-                    [disabled]="poll.status === 'locked' || !!selectedOptionId()"
+                    [class.name-locked]="poll.type === 'quiz' && !hasValidQuizName() && poll.status !== 'locked'"
+                    [disabled]="poll.status === 'locked' || !!selectedOptionId() || (poll.type === 'quiz' && !hasValidQuizName())"
                     (click)="voteOption(poll._id, opt._id)">
                     <span>
                       {{ opt.text }}
@@ -238,7 +261,34 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
       background: #0284c7;
       color: #ffffff;
     }
-    .player-input { margin-top: 0.85rem; }
+    .player-name-box {
+      margin-top: 0.85rem;
+      padding: 0.75rem;
+      border-radius: 10px;
+      border: 1px solid #bbf7d0;
+      background: #f0fdf4;
+    }
+    .player-name-box.missing {
+      border-color: #f59e0b;
+      background: #fffbeb;
+    }
+    .player-name-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.4rem;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .req-star { color: #dc2626; }
+    .name-req { color: #b45309; font-size: 0.78rem; font-weight: 700; }
+    .name-ok { color: #047857; font-size: 0.78rem; font-weight: 700; }
+    .player-input { margin-top: 0; background: #ffffff; }
+    .player-input.invalid { border-color: #f59e0b; }
+    .name-err { color: #b91c1c; font-size: 0.82rem; font-weight: 600; margin-top: 0.4rem; }
+    .option-btn.name-locked { opacity: 0.55; cursor: not-allowed; }
     .text-vote-form { display: flex; gap: 0.6rem; margin-top: 0.85rem; }
     .cloud { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; align-items: center; }
     .stars { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
@@ -251,14 +301,17 @@ export class ParticipantRoomComponent implements OnInit, OnDestroy {
   ADSQuizMaster = inject(ADSQuizMasterSocketService);
   private route = inject(ActivatedRoute);
 
+  private readonly playerNameStorageKey = 'ADSQuizMaster_player_name';
+
   tab = signal<'qa' | 'polls'>('qa');
   secondsLeft = signal<number | null>(null);
   phaseSecondsLeft = signal<number | null>(null);
   selectedOptionId = signal<string | null>(null);
+  quizNameError = signal<string | null>(null);
 
   codeInput = '';
   questionText = '';
-  authorName = '';
+  authorName = localStorage.getItem(this.playerNameStorageKey) || '';
   textVote = '';
 
   private pollShownAt = Date.now();
@@ -326,13 +379,40 @@ export class ParticipantRoomComponent implements OnInit, OnDestroy {
     this.questionText = '';
   }
 
+  hasValidQuizName(): boolean {
+    return this.authorName.trim().length > 0;
+  }
+
+  onAuthorNameChange(value: string): void {
+    const trimmed = String(value || '').trim();
+    if (trimmed) {
+      localStorage.setItem(this.playerNameStorageKey, trimmed.slice(0, 40));
+      this.quizNameError.set(null);
+    } else {
+      localStorage.removeItem(this.playerNameStorageKey);
+    }
+  }
+
   voteOption(pollId: string, optionId: string): void {
     if (this.selectedOptionId()) return;
+
+    const isQuiz = this.ADSQuizMaster.activePoll()?.type === 'quiz';
+    const cleanName = this.authorName.trim().slice(0, 40);
+    if (isQuiz && !cleanName) {
+      this.quizNameError.set('Please enter your name before answering the quiz.');
+      return;
+    }
+
+    this.quizNameError.set(null);
+    if (cleanName) {
+      localStorage.setItem(this.playerNameStorageKey, cleanName);
+    }
+
     this.selectedOptionId.set(optionId);
     this.ADSQuizMaster.castVote({
       pollId,
       optionId,
-      displayName: this.authorName || 'Player',
+      displayName: cleanName || 'Player',
       responseMs: Date.now() - this.pollShownAt
     });
   }

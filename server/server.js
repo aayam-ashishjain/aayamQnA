@@ -608,6 +608,63 @@ app.get('/api/events/:code/export/qa', requireHost, async (req, res) => {
   res.send(header + body);
 });
 
+app.get('/api/events/:code/export/scorecard', requireHost, async (req, res) => {
+  const eventRow = await getEventByCode(req.params.code);
+  if (!eventRow) return res.status(404).json({ error: 'Room not found' });
+  if (eventRow.host_id !== req.hostUser.sub) {
+    return res.status(403).json({ error: 'Only the event host can export the scorecard' });
+  }
+
+  const [countRes, scoreRes] = await db.batch([
+    {
+      sql: `SELECT COUNT(*) AS total_questions FROM polls WHERE event_id = ? AND type = 'quiz'`,
+      args: [eventRow.id]
+    },
+    {
+      sql: `SELECT
+              qs.display_name,
+              qs.score,
+              qs.correct_count,
+              (
+                SELECT COUNT(*)
+                FROM votes v
+                INNER JOIN polls p ON p.id = v.poll_id
+                WHERE v.event_id = qs.event_id
+                  AND v.client_id = qs.client_id
+                  AND p.type = 'quiz'
+              ) AS questions_attempted
+            FROM quiz_scores qs
+            WHERE qs.event_id = ?
+            ORDER BY qs.score DESC, qs.correct_count DESC, qs.display_name ASC`,
+      args: [eventRow.id]
+    }
+  ], 'read');
+
+  const totalQuestions = Number(countRes.rows[0]?.total_questions || 0);
+  const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+  const header = 'Rank,Participant Name,Score,Correct Answers,Questions Attempted,Total Quiz Questions,Accuracy (%)\n';
+  const body = scoreRes.rows.map((row, idx) => {
+    const score = Number(row.score || 0);
+    const correct = Number(row.correct_count || 0);
+    const attempted = Number(row.questions_attempted || 0);
+    const accuracy = totalQuestions > 0 ? ((correct / totalQuestions) * 100).toFixed(1) : '0.0';
+    return [
+      idx + 1,
+      escapeCsv(row.display_name),
+      score,
+      correct,
+      attempted,
+      totalQuestions,
+      accuracy
+    ].join(',');
+  }).join('\n');
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${eventRow.join_code}-scorecard.csv"`);
+  res.send('\uFEFF' + header + body);
+});
+
 // --- Socket.IO Auth & Real-Time Handlers ---
 
 io.use((socket, next) => {
@@ -930,6 +987,12 @@ io.on('connection', (socket) => {
     const poll = await getPollWithOptions(pollId);
     if (!poll || poll.status !== 'active') return;
 
+    const cleanDisplayName = String(displayName || '').trim().slice(0, 40);
+    if (poll.type === 'quiz' && !cleanDisplayName) {
+      socket.emit('poll:error', { message: 'Please enter your name before answering the quiz.' });
+      return;
+    }
+
     const stmts = [{
       sql: `INSERT INTO votes (id, poll_id, event_id, client_id, option_id, text_value, rating_value, response_ms)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -954,9 +1017,10 @@ io.on('connection', (socket) => {
         sql: `INSERT INTO quiz_scores (event_id, client_id, display_name, score, correct_count)
               VALUES (?, ?, ?, ?, ?)
               ON CONFLICT(event_id, client_id) DO UPDATE SET
+                display_name = excluded.display_name,
                 score = score + excluded.score,
                 correct_count = correct_count + excluded.correct_count`,
-        args: [poll.eventId, clientId, displayName || 'Player', speedBonus, isRight ? 1 : 0]
+        args: [poll.eventId, clientId, cleanDisplayName, speedBonus, isRight ? 1 : 0]
       });
     }
 

@@ -341,4 +341,16 @@ export class ADSQuizMasterSocketService {
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  async downloadScorecardCsv(): Promise<void> {
+    const blob = await firstValueFrom(
+      this.http.get(`${this.apiUrl}/api/events/${this.joinCode()}/export/scorecard`, { responseType: 'blob' })
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${this.joinCode()}-scorecard.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 }
