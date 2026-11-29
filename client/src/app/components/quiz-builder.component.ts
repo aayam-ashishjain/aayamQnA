@@ -7,6 +7,205 @@ interface DraftOption {
   text: string;
 }
 
+interface CsvOptionItem {
+  slot: number;
+  text: string;
+}
+
+interface ParsedCsvQuestion {
+  rowId: number;
+  sourceRow: number;
+  question: string;
+  options: CsvOptionItem[];
+  correctSlot: number | null;
+  timerSeconds: number;
+  error: string | null;
+}
+
+function parseCsvMatrix(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && field.trim().length === 0) {
+      field = '';
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+function normalizeHeader(header: string): string {
+  return header.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function resolveCorrectSlot(rawCorrect: string, options: CsvOptionItem[]): number | null {
+  const raw = rawCorrect.trim();
+  if (!raw) return null;
+
+  const numMatch = raw.match(/^(?:opt(?:ion)?\s*)?(\d+)$/i);
+  if (numMatch) {
+    const slotNum = Number(numMatch[1]);
+    return options.some((o) => o.slot === slotNum) ? slotNum : null;
+  }
+
+  const lower = raw.toLowerCase();
+  const textMatch = options.find((o) => o.text.toLowerCase() === lower);
+  if (textMatch) return textMatch.slot;
+
+  if (/^[a-f]$/i.test(raw)) {
+    const slotNum = raw.toUpperCase().charCodeAt(0) - 64;
+    return options.some((o) => o.slot === slotNum) ? slotNum : null;
+  }
+
+  return null;
+}
+
+function parseTimerValue(rawTimer: string, fallbackSeconds: number): number {
+  const clean = rawTimer.trim();
+  if (!clean) return fallbackSeconds;
+  const match = clean.match(/^(\d+)\s*(?:s|sec|secs|seconds)?$/i);
+  if (!match) return fallbackSeconds;
+  const parsed = Number(match[1]);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallbackSeconds;
+  return Math.min(300, parsed);
+}
+
+function validateCsvQuestion(row: ParsedCsvQuestion): string | null {
+  if (!row.question.trim()) {
+    return 'Question text is empty.';
+  }
+  if (row.options.length < 2) {
+    return 'At least 2 non-empty options are required.';
+  }
+  if (row.correctSlot === null || !row.options.some((o) => o.slot === row.correctSlot)) {
+    return 'Select the correct option below.';
+  }
+  return null;
+}
+
+function parseQuizCsv(
+  rawText: string,
+  fallbackTimerSeconds: number
+): { rows: ParsedCsvQuestion[]; error: string | null } {
+  const matrix = parseCsvMatrix(rawText);
+  const nonEmptyRows = matrix
+    .map((cells, idx) => ({ cells, sourceRow: idx + 1 }))
+    .filter((entry) => entry.cells.some((c) => c.trim().length > 0));
+
+  if (!nonEmptyRows.length) {
+    return { rows: [], error: 'The uploaded CSV file is empty.' };
+  }
+
+  const headerCells = nonEmptyRows[0].cells.map(normalizeHeader);
+  const questionIdx = headerCells.findIndex((h) =>
+    ['questiontext', 'question', 'prompt', 'title'].includes(h)
+  );
+  const correctIdx = headerCells.findIndex((h) =>
+    ['correctoption', 'correctanswer', 'correct', 'answer'].includes(h)
+  );
+  const timerIdx = headerCells.findIndex((h) =>
+    ['timer', 'timerseconds', 'time', 'duration', 'seconds'].includes(h)
+  );
+
+  const optionCols: { slot: number; index: number }[] = [];
+  headerCells.forEach((h, index) => {
+    const m = h.match(/^option(\d+)$/);
+    if (m) {
+      const slot = Number(m[1]);
+      if (slot >= 1 && slot <= 6) {
+        optionCols.push({ slot, index });
+      }
+    }
+  });
+  optionCols.sort((a, b) => a.slot - b.slot);
+
+  if (questionIdx === -1 || optionCols.length < 2) {
+    return {
+      rows: [],
+      error:
+        'Missing required CSV headers. Expected: Question text, Option1, Option2 (up to Option5), CorrectOption, timer.'
+    };
+  }
+
+  const dataRows = nonEmptyRows.slice(1);
+  if (!dataRows.length) {
+    return {
+      rows: [],
+      error: 'CSV contains only the header row. Add at least one question row below the header.'
+    };
+  }
+
+  const parsed: ParsedCsvQuestion[] = dataRows.map((entry, idx) => {
+    const question = (entry.cells[questionIdx] ?? '').trim();
+    const options: CsvOptionItem[] = [];
+    for (const col of optionCols) {
+      const text = (entry.cells[col.index] ?? '').trim();
+      if (text) {
+        options.push({ slot: col.slot, text });
+      }
+    }
+
+    const rawCorrect = correctIdx >= 0 ? (entry.cells[correctIdx] ?? '') : '';
+    const rawTimer = timerIdx >= 0 ? (entry.cells[timerIdx] ?? '') : '';
+
+    const item: ParsedCsvQuestion = {
+      rowId: idx + 1,
+      sourceRow: entry.sourceRow,
+      question,
+      options,
+      correctSlot: resolveCorrectSlot(rawCorrect, options),
+      timerSeconds: parseTimerValue(rawTimer, fallbackTimerSeconds),
+      error: null
+    };
+    item.error = validateCsvQuestion(item);
+    return item;
+  });
+
+  return { rows: parsed, error: null };
+}
+
 @Component({
   selector: 'app-quiz-builder',
   standalone: true,
@@ -94,6 +293,134 @@ interface DraftOption {
           </div>
         }
       </div>
+
+      <section class="csv-card">
+        <div class="csv-head">
+          <div>
+            <h4>Bulk Import from CSV</h4>
+            <small class="csv-sub">
+              Columns: <code>Question text, Option1..Option5, CorrectOption, timer</code>
+            </small>
+          </div>
+          <button type="button" class="csv-template-btn" (click)="downloadCsvTemplate()">
+            ↓ Download Template
+          </button>
+        </div>
+
+        @if (csvError()) {
+          <div class="inline-err">{{ csvError() }}</div>
+        }
+        @if (csvSuccess()) {
+          <div class="inline-ok">{{ csvSuccess() }}</div>
+        }
+
+        <input
+          #csvFileInput
+          type="file"
+          accept=".csv,text/csv"
+          class="file-input-hidden"
+          (change)="onCsvFileSelected($event)" />
+
+        <div
+          class="csv-dropzone"
+          [class.dragging]="csvDragging()"
+          (dragover)="onCsvDragOver($event)"
+          (dragleave)="onCsvDragLeave($event)"
+          (drop)="onCsvDrop($event)"
+          (click)="csvFileInput.click()">
+          <strong>{{ csvFileName() ? 'Loaded: ' + csvFileName() : 'Drop QuestionImport.csv here or click to browse' }}</strong>
+          <span>
+            CorrectOption accepts 1–5, Option1–Option5, A–E, or exact option text · Uses Quiz title "{{ quizName.trim() || 'None' }}"
+          </span>
+        </div>
+
+        @if (csvRows().length) {
+          <div class="csv-summary">
+            <div class="csv-counts">
+              <span class="pill-ready">{{ csvReadyRows().length }} ready</span>
+              @if (csvInvalidCount() > 0) {
+                <span class="pill-warn">{{ csvInvalidCount() }} need attention</span>
+              }
+            </div>
+            <div class="btn-row">
+              <button
+                type="button"
+                class="primary-btn csv-import-btn"
+                [disabled]="csvImporting() || !csvReadyRows().length"
+                (click)="importCsvQuestions()">
+                @if (csvImporting()) {
+                  Importing {{ csvImportProgress().done }} / {{ csvImportProgress().total }}...
+                } @else {
+                  Import {{ csvReadyRows().length }} Ready Question{{ csvReadyRows().length === 1 ? '' : 's' }}
+                }
+              </button>
+              <button
+                type="button"
+                class="csv-clear-btn"
+                [disabled]="csvImporting()"
+                (click)="clearCsvImport()">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div class="csv-preview-list">
+            @for (row of csvRows(); track row.rowId) {
+              <article class="csv-row-card" [class.has-error]="row.error">
+                <div class="csv-row-head">
+                  <div class="csv-row-meta">
+                    <span class="q-badge">Row {{ row.sourceRow }}</span>
+                    <label class="csv-timer-edit">
+                      ⏱
+                      <input
+                        type="number"
+                        min="0"
+                        max="300"
+                        [value]="row.timerSeconds"
+                        (input)="updateCsvTimer(row.rowId, $event)" />
+                      <span>s</span>
+                    </label>
+                    @if (row.error) {
+                      <span class="row-err-tag">{{ row.error }}</span>
+                    } @else {
+                      <span class="row-ok-tag">Ready</span>
+                    }
+                  </div>
+                  <button
+                    type="button"
+                    class="remove-opt"
+                    title="Remove row from import"
+                    [disabled]="csvImporting()"
+                    (click)="removeCsvRow(row.rowId)">
+                    ×
+                  </button>
+                </div>
+
+                <p class="csv-q-text">{{ row.question || '(Missing question text)' }}</p>
+
+                <div class="csv-options-grid">
+                  @for (opt of row.options; track opt.slot) {
+                    <button
+                      type="button"
+                      class="csv-opt-pill"
+                      [class.is-correct]="row.correctSlot === opt.slot"
+                      [disabled]="csvImporting()"
+                      (click)="selectCsvCorrectOption(row.rowId, opt.slot)">
+                      <span class="opt-num">{{ opt.slot }}</span>
+                      <span>{{ opt.text }}</span>
+                      @if (row.correctSlot === opt.slot) {
+                        <span class="opt-check">✓</span>
+                      }
+                    </button>
+                  } @empty {
+                    <span class="muted">No answer options found on this row.</span>
+                  }
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
 
       <form (ngSubmit)="saveQuestion()" class="builder-card">
         <h4>Add Quiz Question</h4>
@@ -206,7 +533,7 @@ interface DraftOption {
             </div>
           </article>
         } @empty {
-          <p class="muted">No quiz questions configured yet. Add Question 1 above.</p>
+          <p class="muted">No quiz questions configured yet. Add Question 1 above or import a CSV.</p>
         }
       </section>
     </div>
@@ -309,6 +636,186 @@ interface DraftOption {
       font-size: 0.84rem;
       font-weight: 600;
     }
+    .csv-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 1rem;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .csv-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .csv-head h4 { margin: 0; font-size: 1rem; }
+    .csv-sub { color: #64748b; font-size: 0.8rem; }
+    .csv-sub code {
+      background: #f1f5f9;
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      color: #0f172a;
+      font-size: 0.76rem;
+    }
+    .csv-template-btn {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 0.35rem 0.7rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #0f172a;
+      cursor: pointer;
+    }
+    .file-input-hidden { display: none; }
+    .csv-dropzone {
+      border: 2px dashed #94a3b8;
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      background: #f8fafc;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .csv-dropzone:hover, .csv-dropzone.dragging {
+      border-color: #0284c7;
+      background: #f0f9ff;
+    }
+    .csv-dropzone strong { font-size: 0.9rem; color: #0f172a; }
+    .csv-dropzone span { font-size: 0.78rem; color: #64748b; }
+    .csv-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      padding-top: 0.2rem;
+    }
+    .csv-counts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .pill-ready, .pill-warn, .row-ok-tag, .row-err-tag {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+    }
+    .pill-ready, .row-ok-tag { background: #d1fae5; color: #065f46; }
+    .pill-warn, .row-err-tag { background: #fee2e2; color: #991b1b; }
+    .csv-import-btn { padding: 0.45rem 0.9rem; font-size: 0.84rem; cursor: pointer; }
+    .csv-import-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .csv-clear-btn {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 0.45rem 0.75rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .csv-preview-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      max-height: 360px;
+      overflow-y: auto;
+      padding-right: 0.2rem;
+    }
+    .csv-row-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.7rem 0.8rem;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .csv-row-card.has-error { border-color: #f87171; background: #fef2f2; }
+    .csv-row-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .csv-row-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+    .csv-timer-edit {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      background: #fef3c7;
+      color: #92400e;
+      padding: 0.12rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .csv-timer-edit input {
+      width: 44px;
+      border: 1px solid #fcd34d;
+      border-radius: 4px;
+      padding: 0.08rem 0.25rem;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: #ffffff;
+      color: #0f172a;
+      text-align: center;
+    }
+    .csv-q-text { margin: 0; font-weight: 700; font-size: 0.92rem; color: #0f172a; }
+    .csv-options-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .csv-opt-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 0.3rem 0.55rem;
+      font-size: 0.82rem;
+      color: #334155;
+      cursor: pointer;
+    }
+    .csv-opt-pill.is-correct {
+      background: #d1fae5;
+      border-color: #10b981;
+      color: #065f46;
+      font-weight: 700;
+    }
+    .opt-num {
+      background: #e2e8f0;
+      color: #334155;
+      border-radius: 4px;
+      padding: 0.05rem 0.32rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .csv-opt-pill.is-correct .opt-num {
+      background: #10b981;
+      color: #ffffff;
+    }
+    .opt-check { font-weight: 800; }
+    .inline-ok {
+      background: #d1fae5;
+      color: #065f46;
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
     .builder-card {
       border: 1px solid #cbd5e1;
       border-radius: 12px;
@@ -368,6 +875,7 @@ interface DraftOption {
       color: #94a3b8;
       font-size: 1.2rem;
       padding: 0 0.4rem;
+      cursor: pointer;
     }
     .add-opt {
       align-self: flex-start;
@@ -471,6 +979,17 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
   formError = signal<string | null>(null);
   phaseSecondsLeft = signal<number | null>(null);
 
+  csvFileName = signal<string | null>(null);
+  csvRows = signal<ParsedCsvQuestion[]>([]);
+  csvError = signal<string | null>(null);
+  csvSuccess = signal<string | null>(null);
+  csvDragging = signal(false);
+  csvImporting = signal(false);
+  csvImportProgress = signal<{ done: number; total: number }>({ done: 0, total: 0 });
+
+  csvReadyRows = computed(() => this.csvRows().filter((r) => !r.error));
+  csvInvalidCount = computed(() => this.csvRows().filter((r) => Boolean(r.error)).length);
+
   quizQuestions = computed(() =>
     this.ADSQuizMaster.polls().filter((p) => p.type === 'quiz')
   );
@@ -496,6 +1015,178 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.tickHandle) clearInterval(this.tickHandle);
+  }
+
+  onCsvDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.csvDragging.set(true);
+  }
+
+  onCsvDragLeave(event: DragEvent): void {
+    event.preventDefault();
+    this.csvDragging.set(false);
+  }
+
+  async onCsvDrop(event: DragEvent): Promise<void> {
+    event.preventDefault();
+    this.csvDragging.set(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      await this.loadCsvFile(file);
+    }
+  }
+
+  async onCsvFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) return;
+    await this.loadCsvFile(file);
+    if (input) input.value = '';
+  }
+
+  private async loadCsvFile(file: File): Promise<void> {
+    this.csvError.set(null);
+    this.csvSuccess.set(null);
+
+    if (!file.name.toLowerCase().endsWith('.csv') && file.type && !file.type.includes('csv') && !file.type.includes('text')) {
+      this.csvError.set('Please select a valid .csv file.');
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      const fallbackTimer = Number(this.timerSeconds) || Number(this.defaultTimerSeconds) || 20;
+      const result = parseQuizCsv(text, fallbackTimer);
+
+      if (result.error) {
+        this.csvRows.set([]);
+        this.csvFileName.set(null);
+        this.csvError.set(result.error);
+        return;
+      }
+
+      this.csvFileName.set(file.name);
+      this.csvRows.set(result.rows);
+    } catch {
+      this.csvError.set('Could not read the selected CSV file.');
+    }
+  }
+
+  selectCsvCorrectOption(rowId: number, slot: number): void {
+    this.csvRows.update((rows) =>
+      rows.map((r) => {
+        if (r.rowId !== rowId) return r;
+        const updated: ParsedCsvQuestion = { ...r, correctSlot: slot };
+        updated.error = validateCsvQuestion(updated);
+        return updated;
+      })
+    );
+  }
+
+  updateCsvTimer(rowId: number, event: Event): void {
+    const raw = (event.target as HTMLInputElement | null)?.value ?? '';
+    const parsed = Math.max(0, Math.min(300, Math.floor(Number(raw) || 0)));
+    this.csvRows.update((rows) =>
+      rows.map((r) => (r.rowId === rowId ? { ...r, timerSeconds: parsed } : r))
+    );
+  }
+
+  removeCsvRow(rowId: number): void {
+    this.csvRows.update((rows) => rows.filter((r) => r.rowId !== rowId));
+    if (!this.csvRows().length) {
+      this.csvFileName.set(null);
+    }
+  }
+
+  clearCsvImport(): void {
+    this.csvRows.set([]);
+    this.csvFileName.set(null);
+    this.csvError.set(null);
+    this.csvSuccess.set(null);
+    this.csvImportProgress.set({ done: 0, total: 0 });
+  }
+
+  downloadCsvTemplate(): void {
+    const csvContent = [
+      'Question text ,Option1,Option2,Option3,Option4,Option5,CorrectOption,timer',
+      '"Which HTTP status code means Not Found?",200,301,404,500,,3,20',
+      '"Which database hosts this app\'s state?",MySQL,Turso,Oracle DB,MongoDB,Redis,2,25'
+    ].join('\r\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'QuestionImport.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async importCsvQuestions(): Promise<void> {
+    if (this.csvImporting()) return;
+    if (!this.ADSQuizMaster.joinCode()) {
+      this.csvError.set('Open a room first before importing quiz questions.');
+      return;
+    }
+
+    const ready = this.csvReadyRows();
+    if (!ready.length) {
+      this.csvError.set('Fix the highlighted rows before importing.');
+      return;
+    }
+
+    this.csvImporting.set(true);
+    this.csvError.set(null);
+    this.csvSuccess.set(null);
+    this.csvImportProgress.set({ done: 0, total: ready.length });
+
+    const importedIds = new Set<number>();
+    const failures: string[] = [];
+
+    try {
+      for (let i = 0; i < ready.length; i++) {
+        const item = ready[i];
+        try {
+          await this.ADSQuizMaster.createPoll({
+            type: 'quiz',
+            question: item.question.trim(),
+            timerSeconds: Number(item.timerSeconds),
+            surveyGroupId: this.quizName.trim() || null,
+            showResults: false,
+            options: item.options.map((o) => ({
+              _id: '',
+              text: o.text,
+              isCorrect: o.slot === item.correctSlot,
+              votes: 0
+            }))
+          });
+          importedIds.add(item.rowId);
+        } catch (err: any) {
+          const msg = err?.error?.error || 'Could not save row';
+          failures.push(`Row ${item.sourceRow}: ${msg}`);
+        }
+        this.csvImportProgress.set({ done: i + 1, total: ready.length });
+      }
+
+      if (importedIds.size > 0) {
+        this.csvRows.update((rows) => rows.filter((r) => !importedIds.has(r.rowId)));
+        this.csvSuccess.set(
+          `Imported ${importedIds.size} quiz question${importedIds.size === 1 ? '' : 's'} into Quiz Studio.`
+        );
+      }
+
+      if (failures.length > 0) {
+        this.csvError.set(
+          `${failures.length} question(s) failed: ${failures.slice(0, 2).join(' | ')}`
+        );
+      }
+
+      if (!this.csvRows().length) {
+        this.csvFileName.set(null);
+      }
+    } finally {
+      this.csvImporting.set(false);
+    }
   }
 
   startAutoQuiz(): void {
