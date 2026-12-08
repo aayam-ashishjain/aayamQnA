@@ -206,11 +206,15 @@ function parseQuizCsv(
   imports: [FormsModule],
   template: `
     <div class="quiz-studio">
+      <!-- Broadcast Auto-Quiz Deck -->
       <div class="runner-bar">
         <div class="runner-top">
           <div class="runner-stats">
-            <strong>{{ quizQuestions().length }} Quiz Questions</strong>
-            <span>· {{ ADSQuizMaster.leaderboard().length }} Players Scored</span>
+            <span class="deck-kicker">AUTO-QUIZ BROADCAST DECK</span>
+            <div class="deck-nums">
+              <strong>{{ quizQuestions().length }} Questions</strong>
+              <span>· {{ ADSQuizMaster.leaderboard().length }} Players Scored</span>
+            </div>
           </div>
           <div class="btn-row">
             <button
@@ -218,14 +222,14 @@ function parseQuizCsv(
               class="stage-btn"
               [class.active]="ADSQuizMaster.stageLeaderboard()"
               (click)="ADSQuizMaster.setStageLeaderboard(!ADSQuizMaster.stageLeaderboard())">
-              {{ ADSQuizMaster.stageLeaderboard() ? 'Hide Leaderboard' : 'Show Leaderboard' }}
+              {{ ADSQuizMaster.stageLeaderboard() ? 'Hide Podium' : '🏆 Show Podium' }}
             </button>
             <button
               type="button"
               class="export-btn"
               [disabled]="downloadingScorecard() || !ADSQuizMaster.joinCode()"
               (click)="downloadScorecard()">
-              {{ downloadingScorecard() ? 'Downloading...' : (canUseCsvExport() ? '↓ Download Scorecard' : '🔒 Scorecard CSV (Pro)') }}
+              {{ downloadingScorecard() ? 'Downloading...' : (canUseCsvExport() ? '↓ Scorecard CSV' : '🔒 Scorecard CSV (Pro)') }}
             </button>
             <button type="button" class="danger-btn" (click)="resetScores()">Reset Quiz</button>
           </div>
@@ -238,11 +242,11 @@ function parseQuizCsv(
         @if (ADSQuizMaster.quizAutoState().running) {
           <div class="auto-live-deck">
             <div class="auto-status">
-              <span class="live-dot">●</span>
+              <span class="live-pulse-dot"></span>
               <strong>
                 Q{{ ADSQuizMaster.quizAutoState().currentIndex + 1 }} / {{ ADSQuizMaster.quizAutoState().total }}
               </strong>
-              <span>· {{ phaseText() }}</span>
+              <span class="phase-lbl">{{ phaseText() }}</span>
               @if (ADSQuizMaster.quizAutoState().paused) {
                 <span class="pause-pill">PAUSED</span>
               } @else if (phaseSecondsLeft() !== null) {
@@ -263,7 +267,7 @@ function parseQuizCsv(
           <div class="auto-config-bar">
             <div class="auto-selects">
               <label>
-                Reveal pause
+                Reveal Pause
                 <select [(ngModel)]="revealSeconds" name="revealSec">
                   <option [ngValue]="3">3 sec</option>
                   <option [ngValue]="5">5 sec</option>
@@ -272,15 +276,15 @@ function parseQuizCsv(
                 </select>
               </label>
               <label>
-                Between questions
+                Between Questions
                 <select [(ngModel)]="leaderboardSeconds" name="lbSec">
                   <option [ngValue]="0">Straight to next</option>
-                  <option [ngValue]="5">5s Leaderboard</option>
-                  <option [ngValue]="8">8s Leaderboard</option>
+                  <option [ngValue]="5">5s Podium Break</option>
+                  <option [ngValue]="8">8s Podium Break</option>
                 </select>
               </label>
               <label>
-                Default timer
+                Default Question Timer
                 <select [(ngModel)]="defaultTimerSeconds" name="defSec">
                   <option [ngValue]="15">15 sec</option>
                   <option [ngValue]="20">20 sec</option>
@@ -294,28 +298,29 @@ function parseQuizCsv(
               [disabled]="!quizQuestions().length"
               (click)="startAutoQuiz()">
               @if (canUseAutoQuiz()) {
-                ▶ Start Auto-Quiz ({{ quizQuestions().length }} Qs)
+                ▶ Launch Hands-Free Auto-Quiz ({{ quizQuestions().length }} Qs)
               } @else {
-                🔒 Start Auto-Quiz (Pro · Use Manual Start on Free)
+                🔒 Launch Auto-Quiz (Pro · Use Manual Start on Free)
               }
             </button>
           </div>
         }
       </div>
 
+      <!-- Bulk CSV Upload Card -->
       <section class="csv-card">
         <div class="csv-head">
           <div>
             <h4>
-              Bulk Import from CSV
+              Bulk Import Quiz from CSV
               @if (!canUseCsvImport()) { <span class="pro-tag">Pro</span> }
             </h4>
             <small class="csv-sub">
-              Columns: <code>Question text, Option1..Option5, CorrectOption, timer</code>
+              Headers: <code>Question text, Option1..Option5, CorrectOption, timer</code>
             </small>
           </div>
           <button type="button" class="csv-template-btn" (click)="downloadCsvTemplate()">
-            ↓ Download Template
+            ↓ Download Sample CSV
           </button>
         </div>
 
@@ -326,12 +331,7 @@ function parseQuizCsv(
           <div class="inline-ok">{{ csvSuccess() }}</div>
         }
 
-        <input
-          #csvFileInput
-          type="file"
-          accept=".csv,text/csv"
-          class="file-input-hidden"
-          (change)="onCsvFileSelected($event)" />
+        <input #csvFileInput type="file" accept=".csv,text/csv" class="file-input-hidden" (change)="onCsvFileSelected($event)" />
 
         <div
           class="csv-dropzone"
@@ -340,9 +340,10 @@ function parseQuizCsv(
           (dragleave)="onCsvDragLeave($event)"
           (drop)="onCsvDrop($event)"
           (click)="csvFileInput.click()">
+          <span class="drop-ico">📄</span>
           <strong>{{ csvFileName() ? 'Loaded: ' + csvFileName() : 'Drop QuestionImport.csv here or click to browse' }}</strong>
           <span>
-            CorrectOption accepts 1–5, Option1–Option5, A–E, or exact option text · Uses Quiz title "{{ quizName.trim() || 'None' }}"
+            Accepts 1–5, Option1–Option5, A–E, or exact answer text · Tagged under "{{ quizName.trim() || 'Live Quiz' }}"
           </span>
         </div>
 
@@ -380,12 +381,7 @@ function parseQuizCsv(
                     <span class="q-badge">Row {{ row.sourceRow }}</span>
                     <label class="csv-timer-edit">
                       ⏱
-                      <input
-                        type="number"
-                        min="0"
-                        max="300"
-                        [value]="row.timerSeconds"
-                        (input)="updateCsvTimer(row.rowId, $event)" />
+                      <input type="number" min="0" max="300" [value]="row.timerSeconds" (input)="updateCsvTimer(row.rowId, $event)" />
                       <span>s</span>
                     </label>
                     @if (row.error) {
@@ -394,14 +390,7 @@ function parseQuizCsv(
                       <span class="row-ok-tag">Ready</span>
                     }
                   </div>
-                  <button
-                    type="button"
-                    class="remove-opt"
-                    title="Remove row from import"
-                    [disabled]="csvImporting()"
-                    (click)="removeCsvRow(row.rowId)">
-                    ×
-                  </button>
+                  <button type="button" class="remove-opt" title="Remove row" [disabled]="csvImporting()" (click)="removeCsvRow(row.rowId)">×</button>
                 </div>
 
                 <p class="csv-q-text">{{ row.question || '(Missing question text)' }}</p>
@@ -416,9 +405,7 @@ function parseQuizCsv(
                       (click)="selectCsvCorrectOption(row.rowId, opt.slot)">
                       <span class="opt-num">{{ opt.slot }}</span>
                       <span>{{ opt.text }}</span>
-                      @if (row.correctSlot === opt.slot) {
-                        <span class="opt-check">✓</span>
-                      }
+                      @if (row.correctSlot === opt.slot) { <span class="opt-check">✓</span> }
                     </button>
                   } @empty {
                     <span class="muted">No answer options found on this row.</span>
@@ -430,8 +417,9 @@ function parseQuizCsv(
         }
       </section>
 
+      <!-- Manual Question Builder -->
       <form (ngSubmit)="saveQuestion()" class="builder-card">
-        <h4>Add Quiz Question</h4>
+        <h4>Add Single Quiz Question</h4>
 
         @if (formError()) {
           <div class="inline-err">{{ formError() }}</div>
@@ -459,7 +447,7 @@ function parseQuizCsv(
         <div class="options-editor">
           <div class="options-header">
             <span>Answer Options</span>
-            <small>Select the correct answer</small>
+            <small>Select the green correct answer</small>
           </div>
 
           @for (opt of draftOptions; track opt.id; let idx = $index) {
@@ -483,12 +471,13 @@ function parseQuizCsv(
         </div>
 
         <button type="submit" class="primary-btn" [disabled]="saving()">
-          {{ saving() ? 'Saving...' : 'Save Quiz Question' }}
+          {{ saving() ? 'Saving...' : '+ Save Quiz Question' }}
         </button>
       </form>
 
+      <!-- Configured Queue -->
       <section class="queue-list">
-        <h4>Configured Quiz Queue</h4>
+        <h4>Configured Quiz Queue ({{ quizQuestions().length }})</h4>
 
         @for (q of quizQuestions(); track q._id; let idx = $index) {
           <article class="quiz-item" [class.live]="q.status === 'active'" [class.locked]="q.status === 'locked'">
@@ -499,7 +488,7 @@ function parseQuizCsv(
                   <span class="group-tag">{{ q.surveyGroupId }}</span>
                 }
                 <span class="timer-tag">⏱ {{ q.timerSeconds || defaultTimerSeconds }}s</span>
-                <span class="state-tag">{{ q.status }}</span>
+                <span class="state-tag" [class.active]="q.status === 'active'">{{ q.status }}</span>
               </div>
               <button type="button" class="text-danger" (click)="deleteQuestion(q._id)">Delete</button>
             </div>
@@ -523,55 +512,59 @@ function parseQuizCsv(
             </div>
           </article>
         } @empty {
-          <p class="muted">No quiz questions configured yet. Add Question 1 above or import a CSV.</p>
+          <p class="muted">No quiz questions configured yet. Upload a CSV or add Question 1 above.</p>
         }
       </section>
     </div>
   `,
   styles: [`
-    .quiz-studio { display: flex; flex-direction: column; gap: 1rem; }
-    .runner-bar { background: #0f172a; color: #f8fafc; border-radius: 12px; padding: 0.95rem 1rem; display: flex; flex-direction: column; gap: 0.85rem; }
-    .runner-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
-    .runner-stats span { color: #94a3b8; font-size: 0.86rem; margin-left: 0.3rem; }
-    .auto-config-bar { border-top: 1px solid #1e293b; padding-top: 0.8rem; display: flex; flex-direction: column; gap: 0.7rem; }
-    .auto-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
-    .auto-selects label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; color: #94a3b8; font-weight: 600; }
-    .auto-selects select { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 0.38rem 0.45rem; font-size: 0.82rem; }
-    .auto-live-deck { border-top: 1px solid #1e293b; padding-top: 0.8rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.65rem; }
-    .auto-status { display: flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; }
-    .live-dot { color: #22c55e; }
-    .clock-pill { background: #78350f; color: #fde68a; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 800; font-size: 0.82rem; }
-    .pause-pill { background: #475569; color: #f8fafc; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 800; font-size: 0.78rem; }
-    .start-auto-btn { background: #10b981; color: #052e16; border: none; border-radius: 8px; padding: 0.62rem 1rem; font-weight: 800; font-size: 0.9rem; }
+    .quiz-studio { display: flex; flex-direction: column; gap: 1.05rem; }
+    .runner-bar { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc; border-radius: 16px; padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.9rem; box-shadow: var(--sp-shadow-md); }
+    .runner-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.7rem; }
+    .deck-kicker { display: block; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; color: #38bdf8; margin-bottom: 0.2rem; }
+    .deck-nums strong { font-family: var(--sp-font-display); font-size: 1.12rem; }
+    .deck-nums span { color: #94a3b8; font-size: 0.86rem; margin-left: 0.3rem; }
+    .auto-config-bar { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 0.85rem; display: flex; flex-direction: column; gap: 0.75rem; }
+    .auto-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.55rem; }
+    @media (max-width: 600px) { .auto-selects { grid-template-columns: 1fr; } }
+    .auto-selects label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.74rem; color: #94a3b8; font-weight: 700; }
+    .auto-selects select { background: rgba(255, 255, 255, 0.08); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; padding: 0.45rem 0.55rem; font-size: 0.84rem; }
+    .auto-selects select option { background: #0f172a; color: #f8fafc; }
+    .auto-live-deck { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 0.85rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.65rem; }
+    .auto-status { display: flex; align-items: center; gap: 0.5rem; font-size: 0.94rem; }
+    .phase-lbl { color: #cbd5e1; }
+    .clock-pill { background: #78350f; color: #fde68a; padding: 0.2rem 0.6rem; border-radius: 999px; font-weight: 800; font-size: 0.84rem; }
+    .pause-pill { background: #475569; color: #f8fafc; padding: 0.2rem 0.55rem; border-radius: 999px; font-weight: 800; font-size: 0.78rem; }
+    .start-auto-btn { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: none; border-radius: 10px; padding: 0.7rem 1.1rem; font-weight: 800; font-size: 0.92rem; box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3); }
     .start-auto-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .warn-btn { background: #f59e0b; color: #1c1917; border: none; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.84rem; font-weight: 700; }
-    .stage-btn { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.84rem; font-weight: 700; }
+    .warn-btn { background: #f59e0b; color: #1c1917; border: none; border-radius: 8px; padding: 0.45rem 0.8rem; font-size: 0.82rem; font-weight: 700; }
+    .stage-btn { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 0.45rem 0.8rem; font-size: 0.82rem; font-weight: 700; }
     .stage-btn.active { background: #38bdf8; color: #0f172a; }
-    .export-btn { background: #064e3b; color: #a7f3d0; border: 1px solid #10b981; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.84rem; font-weight: 700; }
+    .export-btn { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 8px; padding: 0.45rem 0.8rem; font-size: 0.82rem; font-weight: 700; }
     .export-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .danger-btn { background: #7f1d1d; color: #fecaca; border: none; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.84rem; font-weight: 600; }
-    .pro-tag { background: #fef3c7; color: #92400e; font-size: 0.72rem; padding: 0.12rem 0.45rem; border-radius: 999px; margin-left: 0.35rem; }
-    .csv-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 1rem; background: #ffffff; display: flex; flex-direction: column; gap: 0.75rem; }
+    .danger-btn { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px; padding: 0.45rem 0.8rem; font-size: 0.82rem; font-weight: 700; }
+    .pro-tag { background: #fef3c7; color: #92400e; font-size: 0.7rem; padding: 0.12rem 0.48rem; border-radius: 999px; margin-left: 0.35rem; }
+    .csv-card, .builder-card { border: 1px solid #e2e8f0; border-radius: 16px; padding: 1.15rem; background: #ffffff; display: flex; flex-direction: column; gap: 0.8rem; box-shadow: var(--sp-shadow-sm); }
     .csv-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.5rem; }
-    .csv-head h4, .builder-card h4, .queue-list h4 { margin: 0; font-size: 1rem; }
+    .csv-head h4, .builder-card h4, .queue-list h4 { margin: 0; font-size: 1.04rem; }
     .csv-sub { color: #64748b; font-size: 0.8rem; }
-    .csv-sub code { background: #f1f5f9; padding: 0.1rem 0.35rem; border-radius: 4px; color: #0f172a; font-size: 0.76rem; }
-    .csv-template-btn { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.35rem 0.7rem; font-size: 0.82rem; font-weight: 600; color: #0f172a; }
+    .csv-sub code { background: #f1f5f9; padding: 0.12rem 0.38rem; border-radius: 5px; color: #0f172a; font-size: 0.76rem; }
+    .csv-template-btn { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.4rem 0.78rem; font-size: 0.8rem; font-weight: 700; color: #0f172a; }
     .file-input-hidden { display: none; }
-    .csv-dropzone { border: 2px dashed #94a3b8; border-radius: 10px; padding: 0.9rem 1rem; background: #f8fafc; text-align: center; cursor: pointer; display: flex; flex-direction: column; gap: 0.25rem; }
-    .csv-dropzone:hover, .csv-dropzone.dragging { border-color: #0284c7; background: #f0f9ff; }
-    .csv-dropzone strong { font-size: 0.9rem; color: #0f172a; }
+    .csv-dropzone { border: 2px dashed #94a3b8; border-radius: 12px; padding: 1.15rem 1rem; background: #f8fafc; text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+    .csv-dropzone:hover, .csv-dropzone.dragging { border-color: #2563eb; background: #eff6ff; }
+    .drop-ico { font-size: 1.5rem; }
+    .csv-dropzone strong { font-size: 0.92rem; color: #0f172a; }
     .csv-dropzone span { font-size: 0.78rem; color: #64748b; }
     .csv-summary { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
     .csv-counts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-    .pill-ready, .pill-warn, .row-ok-tag, .row-err-tag { display: inline-block; font-size: 0.76rem; font-weight: 700; padding: 0.18rem 0.55rem; border-radius: 999px; }
+    .pill-ready, .pill-warn, .row-ok-tag, .row-err-tag { display: inline-block; font-size: 0.74rem; font-weight: 700; padding: 0.18rem 0.55rem; border-radius: 999px; }
     .pill-ready, .row-ok-tag { background: #d1fae5; color: #065f46; }
     .pill-warn, .row-err-tag { background: #fee2e2; color: #991b1b; }
-    .csv-import-btn { padding: 0.45rem 0.9rem; font-size: 0.84rem; }
-    .csv-import-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .csv-clear-btn { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.45rem 0.75rem; font-size: 0.84rem; font-weight: 600; }
+    .csv-import-btn { padding: 0.48rem 0.95rem; font-size: 0.84rem; }
+    .csv-clear-btn { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.48rem 0.78rem; font-size: 0.84rem; font-weight: 600; }
     .csv-preview-list { display: flex; flex-direction: column; gap: 0.55rem; max-height: 340px; overflow-y: auto; }
-    .csv-row-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.7rem 0.8rem; background: #f8fafc; display: flex; flex-direction: column; gap: 0.45rem; }
+    .csv-row-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.75rem 0.85rem; background: #f8fafc; display: flex; flex-direction: column; gap: 0.45rem; }
     .csv-row-card.has-error { border-color: #f87171; background: #fef2f2; }
     .csv-row-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
     .csv-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; }
@@ -579,41 +572,44 @@ function parseQuizCsv(
     .csv-timer-edit input { width: 44px; border: 1px solid #fcd34d; border-radius: 4px; padding: 0.08rem 0.25rem; font-size: 0.76rem; font-weight: 700; text-align: center; }
     .csv-q-text { margin: 0; font-weight: 700; font-size: 0.92rem; }
     .csv-options-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-    .csv-opt-pill { display: inline-flex; align-items: center; gap: 0.35rem; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.3rem 0.55rem; font-size: 0.82rem; color: #334155; }
+    .csv-opt-pill { display: inline-flex; align-items: center; gap: 0.35rem; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 0.32rem 0.58rem; font-size: 0.82rem; color: #334155; }
     .csv-opt-pill.is-correct { background: #d1fae5; border-color: #10b981; color: #065f46; font-weight: 700; }
     .opt-num { background: #e2e8f0; color: #334155; border-radius: 4px; padding: 0.05rem 0.32rem; font-size: 0.72rem; font-weight: 700; }
     .csv-opt-pill.is-correct .opt-num { background: #10b981; color: #ffffff; }
     .opt-check { font-weight: 800; }
-    .inline-err { background: #fee2e2; color: #991b1b; padding: 0.55rem 0.8rem; border-radius: 8px; font-size: 0.86rem; font-weight: 600; }
-    .inline-ok { background: #d1fae5; color: #065f46; padding: 0.55rem 0.8rem; border-radius: 8px; font-size: 0.86rem; font-weight: 600; }
-    .builder-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 1rem; background: #f8fafc; display: flex; flex-direction: column; gap: 0.75rem; }
-    .meta-row { display: grid; grid-template-columns: 1fr 180px; gap: 0.6rem; }
-    .builder-card input, .builder-card textarea, .builder-card select { padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; }
+    .inline-err { background: #fee2e2; color: #991b1b; padding: 0.6rem 0.85rem; border-radius: 9px; font-size: 0.86rem; font-weight: 600; }
+    .inline-ok { background: #d1fae5; color: #065f46; padding: 0.6rem 0.85rem; border-radius: 9px; font-size: 0.86rem; font-weight: 600; }
+    .meta-row { display: grid; grid-template-columns: 1fr 190px; gap: 0.65rem; }
+    @media (max-width: 600px) { .meta-row { grid-template-columns: 1fr; } }
+    .builder-card input, .builder-card textarea, .builder-card select { padding: 0.65rem 0.8rem; border: 1.5px solid #cbd5e1; border-radius: 9px; background: #f8fafc; font-size: 0.9rem; }
+    .builder-card input:focus, .builder-card textarea:focus { background: #ffffff; }
     .options-editor { display: flex; flex-direction: column; gap: 0.5rem; }
-    .options-header { display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: 600; color: #475569; }
-    .option-row { display: grid; grid-template-columns: 92px 1fr auto; gap: 0.5rem; align-items: center; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px solid #e2e8f0; background: #ffffff; }
+    .options-header { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; color: #475569; }
+    .option-row { display: grid; grid-template-columns: 94px 1fr auto; gap: 0.55rem; align-items: center; padding: 0.4rem 0.55rem; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #ffffff; }
     .option-row.is-correct { border-color: #10b981; background: #ecfdf5; }
-    .radio-pick { display: flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; color: #047857; cursor: pointer; }
-    .remove-opt { background: none; border: none; color: #94a3b8; font-size: 1.2rem; padding: 0 0.4rem; }
-    .add-opt { align-self: flex-start; background: none; border: 1px dashed #94a3b8; border-radius: 6px; padding: 0.35rem 0.75rem; font-size: 0.85rem; color: #334155; font-weight: 600; }
-    .primary-btn { background: #0284c7; color: #ffffff; border: none; border-radius: 8px; padding: 0.7rem; font-weight: 700; }
-    .quiz-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.9rem; margin-top: 0.75rem; background: #ffffff; }
-    .quiz-item.live { border: 2px solid #0284c7; background: #f0f9ff; }
+    .radio-pick { display: flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 700; color: #047857; cursor: pointer; }
+    .remove-opt { background: none; border: none; color: #94a3b8; font-size: 1.25rem; padding: 0 0.4rem; }
+    .add-opt { align-self: flex-start; background: #f8fafc; border: 1.5px dashed #94a3b8; border-radius: 8px; padding: 0.4rem 0.8rem; font-size: 0.84rem; color: #334155; font-weight: 700; }
+    .primary-btn { background: linear-gradient(135deg, #2563eb 0%, #0284c7 100%); color: #ffffff; border: none; border-radius: 10px; padding: 0.74rem; font-weight: 700; font-size: 0.9rem; }
+    .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .quiz-item { border: 1px solid #e2e8f0; border-radius: 14px; padding: 1rem; margin-top: 0.8rem; background: #ffffff; box-shadow: var(--sp-shadow-sm); }
+    .quiz-item.live { border: 2px solid #2563eb; background: #eff6ff; }
     .quiz-item.locked { border: 2px solid #10b981; }
-    .quiz-item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
-    .q-badge, .group-tag, .timer-tag, .state-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 0.18rem 0.5rem; border-radius: 999px; margin-right: 0.35rem; }
+    .quiz-item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.55rem; }
+    .q-badge, .group-tag, .timer-tag, .state-tag { display: inline-block; font-size: 0.74rem; font-weight: 800; padding: 0.18rem 0.52rem; border-radius: 999px; margin-right: 0.35rem; }
     .q-badge { background: #0f172a; color: #ffffff; }
-    .group-tag { background: #e0f2fe; color: #0369a1; }
+    .group-tag { background: #dbeafe; color: #1d4ed8; }
     .timer-tag { background: #fef3c7; color: #92400e; }
     .state-tag { background: #f1f5f9; color: #475569; text-transform: uppercase; }
-    .text-danger { background: none; border: none; color: #b91c1c; font-size: 0.82rem; font-weight: 600; }
-    .q-title { margin: 0 0 0.6rem; font-weight: 700; font-size: 1rem; }
-    .answer-preview { list-style: none; padding: 0; margin: 0 0 0.8rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.88rem; }
-    .answer-preview li { display: flex; justify-content: space-between; padding: 0.3rem 0.55rem; border-radius: 6px; background: #f8fafc; }
+    .state-tag.active { background: #d1fae5; color: #065f46; }
+    .text-danger { background: none; border: none; color: #b91c1c; font-size: 0.82rem; font-weight: 700; }
+    .q-title { margin: 0 0 0.65rem; font-weight: 700; font-size: 1rem; }
+    .answer-preview { list-style: none; padding: 0; margin: 0 0 0.85rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem; }
+    .answer-preview li { display: flex; justify-content: space-between; padding: 0.38rem 0.65rem; border-radius: 8px; background: #f8fafc; }
     .answer-preview li.correct-ans { background: #d1fae5; color: #065f46; font-weight: 700; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-    .btn-row button { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.84rem; font-weight: 600; }
-    .btn-row .go-btn { background: #0284c7; color: #ffffff; border-color: #0284c7; }
+    .btn-row button { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.42rem 0.78rem; font-size: 0.82rem; font-weight: 700; color: #1e293b; }
+    .btn-row .go-btn { background: #2563eb; color: #ffffff; border-color: #2563eb; }
     .btn-row .reveal-btn { background: #059669; color: #ffffff; border-color: #059669; }
     .muted { color: #64748b; font-size: 0.9rem; }
   `]
@@ -664,7 +660,7 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
     const phase = this.ADSQuizMaster.quizAutoState().phase;
     if (phase === 'question') return 'Answering';
     if (phase === 'reveal') return 'Revealing Answer';
-    if (phase === 'leaderboard') return 'Leaderboard Break';
+    if (phase === 'leaderboard') return 'Podium Break';
     return 'Running';
   });
 
@@ -839,10 +835,7 @@ export class QuizBuilderComponent implements OnInit, OnDestroy {
         );
       }
 
-      if (failures.length > 0) {
-        this.csvError.set(failures.slice(0, 2).join(' | '));
-      }
-
+      if (failures.length > 0) this.csvError.set(failures.slice(0, 2).join(' | '));
       if (!this.csvRows().length) this.csvFileName.set(null);
     } finally {
       this.csvImporting.set(false);

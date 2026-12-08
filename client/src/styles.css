@@ -1,3 +1,23 @@
+:root {
+  --sp-primary: #2563eb;
+  --sp-primary-dark: #1d4ed8;
+  --sp-accent: #06b6d4;
+  --sp-emerald: #10b981;
+  --sp-amber: #f59e0b;
+  --sp-rose: #ef4444;
+  --sp-ink: #0f172a;
+  --sp-muted: #64748b;
+  --sp-surface: #ffffff;
+  --sp-bg: #f1f5f9;
+  --sp-border: #e2e8f0;
+  --sp-radius: 14px;
+  --sp-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --sp-shadow-md: 0 12px 32px rgba(15, 23, 42, 0.09);
+  --sp-shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.22);
+  --sp-font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --sp-font-display: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -5,27 +25,60 @@
 html, body {
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-  background: #f1f5f9;
-  color: #0f172a;
+  font-family: var(--sp-font-sans);
+  background: var(--sp-bg);
+  color: var(--sp-ink);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--sp-font-display);
+  letter-spacing: -0.02em;
 }
 
 button, input, select, textarea {
-  font-family: inherit;
+  font-family: var(--sp-font-sans);
 }
 
 button {
   cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--sp-primary) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 
 .error-toast {
-  background: #fee2e2;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
   color: #991b1b;
-  padding: 0.7rem 0.95rem;
-  border-radius: 10px;
+  padding: 0.78rem 1rem;
+  border-radius: 12px;
   font-size: 0.88rem;
   font-weight: 600;
   margin-bottom: 1rem;
-  border: 1px solid #fecaca;
+  border: 1px solid #fca5a5;
+  box-shadow: var(--sp-shadow-sm);
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+.live-pulse-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+  animation: pulseDot 1.6s ease-in-out infinite;
 }

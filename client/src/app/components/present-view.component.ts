@@ -1,10 +1,13 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { BRAND } from '../brand.config';
 import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.service';
+import { BrandFooterComponent } from './brand-footer.component';
 
 @Component({
   selector: 'app-present-view',
   standalone: true,
+  imports: [BrandFooterComponent],
   template: `
     <div
       class="stage-shell"
@@ -12,7 +15,6 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
       [class.embed-mode]="embedMode()"
       [style.--accent]="brandColor()">
 
-      <!-- Floating Live Audience Reactions -->
       <div class="reactions-layer" aria-hidden="true">
         @for (r of ADSQuizMaster.floatingReactions(); track r.id) {
           <span class="float-emoji" [style.left.%]="r.leftPct">{{ r.emoji }}</span>
@@ -24,17 +26,25 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
           <div class="stage-brand">
             @if (ADSQuizMaster.currentEvent()?.brandLogoUrl; as logo) {
               <img [src]="logo" alt="Brand logo" class="stage-logo" />
+            } @else {
+              <div class="stage-mark">
+                <svg viewBox="0 0 36 36" width="24" height="24" fill="none">
+                  <path d="M4 19h6l3.5-9 5 16 4-10 3 3h6.5" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
             }
             <div>
-              <h1>{{ ADSQuizMaster.eventTitle() || 'Live Stage' }}</h1>
+              <h1>{{ ADSQuizMaster.eventTitle() || brand.productName }}</h1>
               <small>Join at <strong>{{ joinDisplayUrl() }}</strong> · Code <strong>#{{ ADSQuizMaster.joinCode() }}</strong></small>
             </div>
           </div>
 
           <div class="stage-meta">
-            <span class="live-badge">● {{ ADSQuizMaster.liveParticipants() }} Live</span>
+            <span class="live-badge">
+              <span class="live-pulse-dot"></span> {{ ADSQuizMaster.liveParticipants() }} Live
+            </span>
             <button type="button" class="toggle-btn" (click)="localLeaderboard.set(!showLeaderboard())">
-              {{ showLeaderboard() ? 'Hide Leaderboard (L)' : 'Leaderboard (L)' }}
+              {{ showLeaderboard() ? 'Hide Podium (L)' : '🏆 Podium (L)' }}
             </button>
           </div>
         </header>
@@ -42,26 +52,41 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
 
       <div class="stage-body">
         <main class="stage-main">
-          <!-- STAGE LEADERBOARD -->
+          <!-- STAGE PODIUM & LEADERBOARD -->
           @if (showLeaderboard()) {
             <section class="stage-card">
-              <div class="card-kicker">LIVE QUIZ LEADERBOARD</div>
-              <h2>Top Scores</h2>
+              <div class="card-kicker">LIVE QUIZ PODIUM</div>
+              <h2>Top Performers</h2>
+
+              @if (topThree().length) {
+                <div class="podium-grid">
+                  @for (p of topThree(); track $index; let idx = $index) {
+                    <div class="podium-card" [class.gold]="idx === 0" [class.silver]="idx === 1" [class.bronze]="idx === 2">
+                      <span class="medal">{{ idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉' }}</span>
+                      <strong>{{ p.displayName }}</strong>
+                      <div class="pod-pts">{{ p.score }} pts</div>
+                      <small>{{ p.correctCount ?? 0 }} correct</small>
+                    </div>
+                  }
+                </div>
+              }
+
               <div class="lb-list">
-                @for (row of ADSQuizMaster.leaderboard(); track $index; let idx = $index) {
-                  <div class="lb-row" [class.top3]="idx < 3">
-                    <span class="lb-rank">#{{ idx + 1 }}</span>
+                @for (row of restLeaderboard(); track $index; let idx = $index) {
+                  <div class="lb-row">
+                    <span class="lb-rank">#{{ idx + 4 }}</span>
                     <span class="lb-name">{{ row.displayName }}</span>
                     <span class="lb-right">{{ row.correctCount ?? 0 }} correct</span>
                     <strong class="lb-score">{{ row.score }} pts</strong>
                   </div>
-                } @empty {
-                  <p class="empty-stage">No quiz scores recorded yet.</p>
                 }
               </div>
+
+              @if (!ADSQuizMaster.leaderboard().length) {
+                <p class="empty-stage">No quiz scores recorded yet.</p>
+              }
             </section>
-          } @else {
-            @if (ADSQuizMaster.activePoll(); as poll) {
+          } @else if (ADSQuizMaster.activePoll(); as poll) {
             <!-- ACTIVE POLL / QUIZ -->
             <section class="stage-card">
               <div class="poll-top">
@@ -98,7 +123,7 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
               @if (poll.type === 'word_cloud' || poll.type === 'open_text') {
                 <div class="stage-cloud">
                   @for (w of ADSQuizMaster.wordCloud(); track w.word) {
-                    <span class="cloud-word" [style.fontSize.px]="18 + w.count * 6">
+                    <span class="cloud-word" [style.fontSize.px]="20 + w.count * 6">
                       {{ w.word }} <small>({{ w.count }})</small>
                     </span>
                   } @empty {
@@ -138,19 +163,20 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
                         <strong>{{ item.points }} pts · Avg #{{ item.averageRank }}</strong>
                       </div>
                       <div class="bar-track">
-                        <div class="bar-fill" [style.width.%]="rankPct(item.points, rsum.items[0].points || 1)"></div>
+                        <div class="bar-fill" [style.width.%]="rankPct(item.points, rsum.items[0]?.points || 1)"></div>
                       </div>
                     </div>
                   }
                 </div>
               }
             </section>
-            } @else {
+          } @else {
             <!-- LIVE Q&A ON STAGE -->
             <section class="stage-card">
               <div class="card-kicker">AUDIENCE Q&amp;A</div>
               @if (highlightedQuestion(); as hq) {
                 <div class="highlight-box">
+                  <span class="hq-pill">FEATURED QUESTION</span>
                   <p class="hq-text">{{ hq.text }}</p>
                   <div class="hq-foot">
                     <span>— {{ hq.authorName }}</span>
@@ -169,18 +195,17 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
                     </div>
                   </article>
                 } @empty {
-                  <p class="empty-stage">Scan the QR code to ask the first question.</p>
+                  <p class="empty-stage">Scan the QR code to submit the first question.</p>
                 }
               </div>
             </section>
-            }
           }
         </main>
 
         @if (!embedMode()) {
           <aside class="qr-rail">
             <div class="qr-card">
-              <span class="qr-kicker">SCAN TO JOIN</span>
+              <span class="qr-kicker">SCAN TO PARTICIPATE</span>
               <img [src]="qrImageUrl()" alt="Join room QR code" class="qr-img" />
               <div class="qr-code">#{{ ADSQuizMaster.joinCode() }}</div>
               <small class="qr-url">{{ joinDisplayUrl() }}</small>
@@ -188,85 +213,103 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
           </aside>
         }
       </div>
+
+      @if (!embedMode()) {
+        <app-brand-footer [dark]="isDark()" [compact]="true"></app-brand-footer>
+      }
     </div>
   `,
   styles: [`
-    .stage-shell { min-height: 100vh; padding: 1.5rem 2rem; background: #f8fafc; color: #0f172a; position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 1.25rem; }
-    .stage-shell.dark-stage { background: #0f172a; color: #f8fafc; }
+    .stage-shell { min-height: 100vh; padding: 1.5rem 2rem 0.75rem; background: linear-gradient(160deg, #eff6ff 0%, #f8fafc 45%, #e2e8f0 100%); color: #0f172a; position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 1.25rem; }
+    .stage-shell.dark-stage { background: radial-gradient(circle at 15% 15%, #1e3a8a 0%, #0f172a 50%, #020617 100%); color: #f8fafc; }
     .stage-shell.embed-mode { padding: 0.85rem; }
     .reactions-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
-    .float-emoji { position: absolute; bottom: 20px; font-size: 2.3rem; animation: riseFade 2.5s ease-out forwards; }
+    .float-emoji { position: absolute; bottom: 20px; font-size: 2.5rem; animation: riseFade 2.5s ease-out forwards; }
     @keyframes riseFade {
       0% { transform: translateY(0) scale(0.8); opacity: 0.95; }
-      100% { transform: translateY(-420px) scale(1.35); opacity: 0; }
+      100% { transform: translateY(-440px) scale(1.4); opacity: 0; }
     }
     .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .stage-brand { display: flex; align-items: center; gap: 0.9rem; }
-    .stage-logo { max-height: 48px; max-width: 140px; object-fit: contain; border-radius: 8px; }
-    .stage-brand h1 { margin: 0; font-size: 1.7rem; }
-    .stage-brand small { color: #64748b; font-size: 0.95rem; }
+    .stage-brand { display: flex; align-items: center; gap: 0.95rem; }
+    .stage-mark { width: 48px; height: 48px; border-radius: 14px; background: var(--accent, #2563eb); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 24px rgba(37, 99, 235, 0.3); }
+    .stage-logo { max-height: 50px; max-width: 150px; object-fit: contain; border-radius: 10px; }
+    .stage-brand h1 { margin: 0; font-size: 1.8rem; }
+    .stage-brand small { color: #64748b; font-size: 0.96rem; }
     .dark-stage .stage-brand small { color: #94a3b8; }
     .stage-meta { display: flex; align-items: center; gap: 0.65rem; }
-    .live-badge { background: #064e3b; color: #a7f3d0; padding: 0.35rem 0.75rem; border-radius: 999px; font-weight: 800; font-size: 0.88rem; }
-    .toggle-btn { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 0.45rem 0.85rem; font-weight: 700; font-size: 0.84rem; }
-    .stage-body { display: grid; grid-template-columns: 1fr 270px; gap: 1.5rem; flex: 1; align-items: start; }
+    .live-badge { display: inline-flex; align-items: center; gap: 0.4rem; background: #064e3b; color: #a7f3d0; padding: 0.38rem 0.82rem; border-radius: 999px; font-weight: 800; font-size: 0.88rem; }
+    .toggle-btn { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 10px; padding: 0.5rem 0.9rem; font-weight: 700; font-size: 0.86rem; }
+    .stage-body { display: grid; grid-template-columns: 1fr 285px; gap: 1.5rem; flex: 1; align-items: start; }
     .embed-mode .stage-body { grid-template-columns: 1fr; }
-    @media (max-width: 900px) { .stage-body { grid-template-columns: 1fr; } }
-    .stage-card { background: #ffffff; border-radius: 18px; padding: 1.8rem; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); }
-    .dark-stage .stage-card { background: #1e293b; border: 1px solid #334155; }
-    .card-kicker { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.08em; color: var(--accent, #0284c7); margin-bottom: 0.4rem; }
-    .stage-card h2 { margin: 0 0 1.25rem; font-size: 1.85rem; line-height: 1.25; }
+    @media (max-width: 920px) { .stage-body { grid-template-columns: 1fr; } }
+    .stage-card { background: #ffffff; border-radius: 22px; padding: 2rem; box-shadow: var(--sp-shadow-lg); border: 1px solid rgba(255, 255, 255, 0.7); }
+    .dark-stage .stage-card { background: rgba(30, 41, 59, 0.88); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.12); }
+    .card-kicker { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.1em; color: var(--accent, #2563eb); margin-bottom: 0.4rem; }
+    .stage-card h2 { margin: 0 0 1.35rem; font-size: 1.95rem; line-height: 1.24; }
     .poll-top { display: flex; justify-content: space-between; align-items: center; }
-    .big-timer { background: #fef3c7; color: #92400e; font-size: 1.15rem; font-weight: 800; padding: 0.3rem 0.8rem; border-radius: 999px; }
-    .bars-list { display: flex; flex-direction: column; gap: 0.9rem; }
-    .bar-item { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.7rem 0.9rem; border-radius: 12px; background: #f8fafc; color: #0f172a; }
-    .dark-stage .bar-item { background: #0f172a; color: #f8fafc; }
+    .big-timer { background: #fef3c7; color: #92400e; font-size: 1.25rem; font-weight: 800; padding: 0.32rem 0.85rem; border-radius: 999px; }
+    /* Top-3 Podium */
+    .podium-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin-bottom: 1.25rem; }
+    @media (max-width: 640px) { .podium-grid { grid-template-columns: 1fr; } }
+    .podium-card { border-radius: 16px; padding: 1.15rem 1rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; background: #f8fafc; color: #0f172a; border: 2px solid #e2e8f0; }
+    .podium-card.gold { background: linear-gradient(135deg, #fef9c3 0%, #fde68a 100%); border-color: #f59e0b; box-shadow: 0 12px 28px rgba(245, 158, 11, 0.25); }
+    .podium-card.silver { background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%); border-color: #94a3b8; }
+    .podium-card.bronze { background: linear-gradient(135deg, #ffedd5 0%, #fed7aa 100%); border-color: #ea580c; }
+    .medal { font-size: 2rem; line-height: 1; }
+    .podium-card strong { font-size: 1.18rem; }
+    .pod-pts { font-family: var(--sp-font-display); font-size: 1.45rem; font-weight: 800; color: #0f172a; }
+    .podium-card small { font-size: 0.82rem; color: #475569; font-weight: 700; }
+    .bars-list { display: flex; flex-direction: column; gap: 0.95rem; }
+    .bar-item { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.8rem 1rem; border-radius: 14px; background: #f8fafc; color: #0f172a; }
+    .dark-stage .bar-item { background: rgba(15, 23, 42, 0.72); color: #f8fafc; }
     .bar-item.correct-bar { border: 2px solid #10b981; background: #d1fae5; color: #065f46; }
-    .bar-label-row { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.1rem; font-weight: 700; }
-    .bar-track { height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-label-row { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.12rem; font-weight: 700; }
+    .bar-track { height: 15px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
     .dark-stage .bar-track { background: #334155; }
-    .bar-fill { height: 100%; background: var(--accent, #0284c7); border-radius: 999px; transition: width 0.35s ease; }
+    .bar-fill { height: 100%; background: var(--accent, #2563eb); border-radius: 999px; transition: width 0.35s ease; }
     .correct-bar .bar-fill { background: #10b981; }
-    .stage-cloud { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: 1rem 0; }
-    .cloud-word { font-weight: 800; color: var(--accent, #0284c7); }
+    .stage-cloud { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; padding: 1rem 0; }
+    .cloud-word { font-weight: 800; color: var(--accent, #2563eb); }
     .cloud-word small { font-size: 0.55em; color: #64748b; }
     .rating-stage { display: flex; flex-direction: column; gap: 1.2rem; }
     .avg-hero { display: flex; align-items: baseline; gap: 0.5rem; }
-    .avg-hero strong { font-size: 3.4rem; color: var(--accent, #0284c7); }
-    .avg-hero span { font-size: 1.4rem; color: #64748b; font-weight: 700; }
+    .avg-hero strong { font-family: var(--sp-font-display); font-size: 3.6rem; color: var(--accent, #2563eb); }
+    .avg-hero span { font-size: 1.5rem; color: #64748b; font-weight: 700; }
     .avg-hero small { margin-left: 0.75rem; font-size: 1rem; color: #64748b; }
-    .dist-bars { display: flex; gap: 0.65rem; align-items: flex-end; height: 150px; padding-top: 0.5rem; }
+    .dist-bars { display: flex; gap: 0.65rem; align-items: flex-end; height: 155px; padding-top: 0.5rem; }
     .dist-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; height: 100%; }
-    .dist-track { flex: 1; width: 100%; max-width: 44px; background: #e2e8f0; border-radius: 8px; display: flex; align-items: flex-end; overflow: hidden; }
+    .dist-track { flex: 1; width: 100%; max-width: 46px; background: #e2e8f0; border-radius: 9px; display: flex; align-items: flex-end; overflow: hidden; }
     .dark-stage .dist-track { background: #334155; }
-    .dist-fill { width: 100%; background: var(--accent, #0284c7); border-radius: 8px 8px 0 0; min-height: 4px; }
-    .highlight-box { background: var(--accent, #0284c7); color: #ffffff; border-radius: 14px; padding: 1.3rem 1.5rem; margin-bottom: 1.15rem; }
-    .hq-text { margin: 0 0 0.75rem; font-size: 1.5rem; font-weight: 700; line-height: 1.35; }
-    .hq-foot { display: flex; justify-content: space-between; font-size: 0.95rem; opacity: 0.95; }
+    .dist-fill { width: 100%; background: var(--accent, #2563eb); border-radius: 9px 9px 0 0; min-height: 4px; }
+    .highlight-box { background: linear-gradient(135deg, var(--accent, #2563eb) 0%, #0284c7 100%); color: #ffffff; border-radius: 16px; padding: 1.45rem 1.65rem; margin-bottom: 1.2rem; box-shadow: 0 14px 32px rgba(37, 99, 235, 0.25); }
+    .hq-pill { display: inline-block; background: rgba(255, 255, 255, 0.2); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; padding: 0.16rem 0.55rem; border-radius: 999px; margin-bottom: 0.55rem; }
+    .hq-text { margin: 0 0 0.75rem; font-size: 1.58rem; font-weight: 700; line-height: 1.35; }
+    .hq-foot { display: flex; justify-content: space-between; font-size: 0.96rem; opacity: 0.95; }
     .stage-qa-list { display: flex; flex-direction: column; gap: 0.75rem; }
-    .stage-qa-item { background: #f8fafc; color: #0f172a; border-radius: 12px; padding: 0.95rem 1.1rem; }
-    .dark-stage .stage-qa-item { background: #0f172a; color: #f8fafc; }
-    .stage-qa-item p { margin: 0 0 0.45rem; font-size: 1.12rem; font-weight: 600; }
+    .stage-qa-item { background: #f8fafc; color: #0f172a; border-radius: 14px; padding: 1rem 1.15rem; }
+    .dark-stage .stage-qa-item { background: rgba(15, 23, 42, 0.72); color: #f8fafc; }
+    .stage-qa-item p { margin: 0 0 0.45rem; font-size: 1.14rem; font-weight: 600; }
     .qa-meta { display: flex; justify-content: space-between; font-size: 0.86rem; color: #64748b; }
-    .lb-list { display: flex; flex-direction: column; gap: 0.65rem; }
-    .lb-row { display: grid; grid-template-columns: 58px 1fr auto auto; gap: 0.85rem; align-items: center; padding: 0.8rem 1rem; border-radius: 12px; background: #f8fafc; color: #0f172a; font-size: 1.1rem; }
-    .dark-stage .lb-row { background: #0f172a; color: #f8fafc; }
-    .lb-row.top3 { border: 2px solid #f59e0b; background: #fffbeb; color: #0f172a; }
-    .lb-rank { font-weight: 800; color: var(--accent, #0284c7); }
+    .lb-list { display: flex; flex-direction: column; gap: 0.55rem; }
+    .lb-row { display: grid; grid-template-columns: 58px 1fr auto auto; gap: 0.85rem; align-items: center; padding: 0.78rem 1rem; border-radius: 12px; background: #f8fafc; color: #0f172a; font-size: 1.08rem; }
+    .dark-stage .lb-row { background: rgba(15, 23, 42, 0.72); color: #f8fafc; }
+    .lb-rank { font-weight: 800; color: var(--accent, #2563eb); }
     .lb-name { font-weight: 700; }
     .lb-right { font-size: 0.88rem; color: #64748b; }
     .lb-score { font-weight: 800; }
-    .qr-card { background: #ffffff; color: #0f172a; border-radius: 18px; padding: 1.25rem; text-align: center; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
-    .qr-kicker { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; color: #64748b; }
-    .qr-img { width: 210px; height: 210px; border-radius: 10px; border: 1px solid #e2e8f0; }
-    .qr-code { font-size: 1.65rem; font-weight: 900; color: var(--accent, #0284c7); letter-spacing: 0.04em; }
+    .qr-card { background: #ffffff; color: #0f172a; border-radius: 22px; padding: 1.4rem; text-align: center; box-shadow: var(--sp-shadow-lg); display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }
+    .qr-kicker { font-size: 0.76rem; font-weight: 800; letter-spacing: 0.1em; color: #64748b; }
+    .qr-img { width: 220px; height: 220px; border-radius: 12px; border: 1px solid #e2e8f0; }
+    .qr-code { font-family: var(--sp-font-display); font-size: 1.75rem; font-weight: 800; color: var(--accent, #2563eb); letter-spacing: 0.05em; }
     .qr-url { font-size: 0.76rem; color: #64748b; word-break: break-all; }
-    .empty-stage { color: #64748b; font-size: 1.1rem; text-align: center; padding: 2rem 0; }
+    .empty-stage { color: #64748b; font-size: 1.12rem; text-align: center; padding: 2rem 0; }
   `]
 })
 export class PresentViewComponent implements OnInit, OnDestroy {
   ADSQuizMaster = inject(ADSQuizMasterSocketService);
   private route = inject(ActivatedRoute);
+
+  readonly brand = BRAND;
 
   embedMode = signal(false);
   localLeaderboard = signal(false);
@@ -274,8 +317,11 @@ export class PresentViewComponent implements OnInit, OnDestroy {
   private tickHandle: ReturnType<typeof setInterval> | null = null;
 
   isDark = computed(() => this.ADSQuizMaster.currentEvent()?.themeMode === 'dark');
-  brandColor = computed(() => this.ADSQuizMaster.currentEvent()?.brandColor || '#0284c7');
+  brandColor = computed(() => this.ADSQuizMaster.currentEvent()?.brandColor || '#2563eb');
   showLeaderboard = computed(() => this.ADSQuizMaster.stageLeaderboard() || this.localLeaderboard());
+
+  topThree = computed(() => this.ADSQuizMaster.leaderboard().slice(0, 3));
+  restLeaderboard = computed(() => this.ADSQuizMaster.leaderboard().slice(3));
 
   joinFullUrl = computed(() => `${window.location.origin}/join/${this.ADSQuizMaster.joinCode()}`);
   joinDisplayUrl = computed(() => `${window.location.host}/join/${this.ADSQuizMaster.joinCode()}`);

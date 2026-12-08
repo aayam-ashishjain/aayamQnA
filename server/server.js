@@ -554,7 +554,7 @@ async function finishQuizRun(run) {
 // ============================================================================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'aayamQnA', version: '3.0.0', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'StagePulse', copyright: 'Aayam Design and Solutions', version: '4.0.0', timestamp: new Date().toISOString() });
 });
 
 app.get('/api/auth/config', (_req, res) => {
@@ -718,8 +718,8 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
 
       hostId = crypto.randomUUID();
       await db.execute({
-        sql: 'INSERT INTO hosts (id, email, name, password_hash, google_sub, avatar_url, signup_ip) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        args: [hostId, email, name, '', googleSub, avatarUrl, signupIp]
+        sql: 'INSERT INTO hosts (id, email, name, password_hash, google_sub, avatar_url, signup_ip) VALUES (?, ?, ?, NULL, ?, ?, ?)',
+        args: [hostId, email, name, googleSub, avatarUrl, signupIp]
       });
     }
 
@@ -741,11 +741,8 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Google auth error:', err);
-    const isDbError = String(err?.code || '').includes('SQLITE') || String(err?.message || '').includes('SQLITE');
-    res.status(isDbError ? 500 : 401).json({
-      error: isDbError ? `Database error: ${err.message}` : 'Google Sign-In verification failed.'
-    });
+    console.error('Google auth error:', err.message);
+    res.status(401).json({ error: 'Google Sign-In verification failed.' });
   }
 });
 
@@ -1996,7 +1993,7 @@ io.on('connection', (socket) => {
 initDb()
   .then(() => {
     const port = process.env.PORT || 3000;
-    server.listen(port, () => console.log(`ADSQuizMaster Pro v3 Turso server listening on :${port}`));
+    server.listen(port, () => console.log(`StagePulse (Aayam Design and Solutions) server listening on :${port}`));
   })
   .catch((err) => {
     console.error('Database init failed:', err);

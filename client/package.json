@@ -1,6 +1,6 @@
 {
   "name": "adsquizmaster-turso-client",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",

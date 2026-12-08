@@ -1,7 +1,7 @@
 {
   "name": "aayamqna-server",
-  "version": "3.0.0",
-  "description": "ADSQuizMaster (aayamQnA) - Commercial Live Q&A, Polls & Auto-Quiz Server",
+  "version": "4.0.0",
+  "description": "StagePulse by Aayam Design and Solutions - Live Q&A, Polls & Auto-Quiz Server",
   "main": "server.js",
   "engines": {
     "node": ">=20.0.0"
@@ -21,5 +21,6 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "socket.io": "^4.8.1"
-  }
+  },
+  "author": "Aayam Design and Solutions"
 }
