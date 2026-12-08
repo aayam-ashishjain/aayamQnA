@@ -1,22 +1,19 @@
-# ADSQuizMaster Clone (Turso + Express + Socket.IO + Angular 18) — v2
+# ADSQuizMaster (`aayamQnA` Pro v3)
 
-Real-time audience Q&A, live polls (multiple choice, word cloud, rating, open text), full Quiz Studio (timed auto-lock questions, correct-answer reveal, speed-scored leaderboard), host moderation, JWT authentication, and a projector-ready Present Mode with scannable QR overlay.
+Commercial-ready live Q&A, 7-format polling, and hands-free Auto-Quiz platform built on **Angular 18 (Cloudflare Pages)** + **Express & Socket.IO (Render)** + **Turso (libSQL)**.
 
-## What Changed in v2
+## Server-Enforced Tier Limits
+- **Free Starter (₹0):** 50 live concurrent participants, 2 active rooms, 3 polls/quiz questions per room.
+- **7-Day Event Pass (₹999):** 150 live participants, 3 active rooms, 100 polls/room, Q&A Pre-Moderation, Auto-Quiz, Bulk CSV Import, All CSV Exports, Branding, Passcode Lock, 2 Co-Hosts, Scale & Ranking polls.
+- **Trainer Monthly (₹499) / Annual (₹4,499):** 150 live participants, 25–100 active rooms, all Pro features.
+- **Business (₹25,000/yr):** 500 live participants, 500 rooms, 10 Co-Hosts.
 
-- Fixed Angular `NG5002` template alias errors in `present-view.component.ts`
-- Added inline Angular form validation in `host-login.component.ts` and field-specific validation in `server/server.js`
-- Added `QuizBuilderComponent` (`quiz-builder.component.ts`) and wired it into `host-console.component.ts`
-- Added server-side countdown timers, auto-lock + answer reveal, question deletion, score reset, and remote projector leaderboard toggle
+## Generate a Single-Use UPI/Invoice License Key (Admin API)
+```bash
+curl -X POST https://aayamqna.onrender.com/api/admin/licenses   -H "Content-Type: application/json"   -H "x-admin-secret: YOUR_ADMIN_SECRET"   -d '{"planCode":"event_pass","note":"Client UPI Ref 419283"}'
+```
 
-## Quick Upgrade (Keep Your Existing `server/.env` & `node_modules`)
-
-Copy these 7 files from the unzipped folder into your existing workspace, then restart `server`:
-1. `server/server.js`
-2. `client/src/app/services/ADSQuizMaster-socket.service.ts`
-3. `client/src/app/components/host-login.component.ts`
-4. `client/src/app/components/host-dashboard.component.ts`
-5. `client/src/app/components/host-console.component.ts`
-6. `client/src/app/components/quiz-builder.component.ts` (new file)
-7. `client/src/app/components/present-view.component.ts`
-8. `client/src/app/components/participant-room.component.ts`
+## Suspend an Abusive Account
+```bash
+curl -X POST https://aayamqna.onrender.com/api/admin/hosts/suspend   -H "Content-Type: application/json"   -H "x-admin-secret: YOUR_ADMIN_SECRET"   -d '{"email":"abuser@example.com","suspended":true}'
+```

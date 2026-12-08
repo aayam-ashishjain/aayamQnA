@@ -3,10 +3,12 @@ import { inject } from '@angular/core';
 import { HostAuthService } from '../services/host-auth.service';
 
 export const hostAuthInterceptor: HttpInterceptorFn = (req, next) => {
-  const token = inject(HostAuthService).token();
+  const auth = inject(HostAuthService);
+  const token = auth.token();
   if (!token) return next(req);
-
-  return next(req.clone({
-    setHeaders: { Authorization: `Bearer ${token}` }
-  }));
+  return next(
+    req.clone({
+      setHeaders: { Authorization: `Bearer ${token}` }
+    })
+  );
 };

@@ -1,546 +1,346 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { toDataURL } from 'qrcode';
 import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.service';
 
 @Component({
   selector: 'app-present-view',
   standalone: true,
   template: `
-    <div class="present-canvas">
-      <aside class="qr-rail">
-        <div class="brand-tag">Join at <strong>{{ joinHost }}</strong></div>
-        <div class="join-code">#{{ ADSQuizMaster.joinCode() }}</div>
+    <div
+      class="stage-shell"
+      [class.dark-stage]="isDark()"
+      [class.embed-mode]="embedMode()"
+      [style.--accent]="brandColor()">
 
-        @if (qrDataUrl()) {
-          <button class="qr-card" (click)="qrFullscreen.set(true)" title="Expand QR (Q)">
-            <img [src]="qrDataUrl()" alt="Scan to join live session" />
-            <span>Scan to participate</span>
-          </button>
+      <!-- Floating Live Audience Reactions -->
+      <div class="reactions-layer" aria-hidden="true">
+        @for (r of ADSQuizMaster.floatingReactions(); track r.id) {
+          <span class="float-emoji" [style.left.%]="r.leftPct">{{ r.emoji }}</span>
         }
+      </div>
 
-        <div class="rail-meta">
-          <div class="metric">
-            <strong>{{ approvedQuestions().length }}</strong>
-            <span>Questions</span>
-          </div>
-          @if (ADSQuizMaster.activePoll()) {
-            <div class="metric">
-              <strong>{{ totalVotes() }}</strong>
-              <span>Votes</span>
+      @if (!embedMode()) {
+        <header class="stage-top">
+          <div class="stage-brand">
+            @if (ADSQuizMaster.currentEvent()?.brandLogoUrl; as logo) {
+              <img [src]="logo" alt="Brand logo" class="stage-logo" />
+            }
+            <div>
+              <h1>{{ ADSQuizMaster.eventTitle() || 'Live Stage' }}</h1>
+              <small>Join at <strong>{{ joinDisplayUrl() }}</strong> · Code <strong>#{{ ADSQuizMaster.joinCode() }}</strong></small>
             </div>
-          }
-        </div>
+          </div>
 
-        <div class="controls">
-          <button (click)="qrFullscreen.set(true)">QR [Q]</button>
-          @if (ADSQuizMaster.leaderboard().length) {
-            <button (click)="showLeaderboard.set(!showLeaderboard())">
-              {{ showLeaderboard() ? 'Stage' : 'Scores' }} [L]
+          <div class="stage-meta">
+            <span class="live-badge">● {{ ADSQuizMaster.liveParticipants() }} Live</span>
+            <button type="button" class="toggle-btn" (click)="localLeaderboard.set(!showLeaderboard())">
+              {{ showLeaderboard() ? 'Hide Leaderboard (L)' : 'Leaderboard (L)' }}
             </button>
-          }
-          <button (click)="toggleFullscreen()">Full [F]</button>
-        </div>
-      </aside>
-
-      <main class="stage">
-        <header class="stage-header">
-          <h1>{{ ADSQuizMaster.eventTitle() || 'Live Session' }}</h1>
-          <div class="header-pills">
-            @if (ADSQuizMaster.quizAutoState().running) {
-              <span class="stage-pill progress">
-                Q{{ ADSQuizMaster.quizAutoState().currentIndex + 1 }} / {{ ADSQuizMaster.quizAutoState().total }}
-              </span>
-            }
-            @if (ADSQuizMaster.quizAutoState().paused) {
-              <span class="stage-pill paused">Paused</span>
-            } @else if (activeCountdown() !== null) {
-              <span class="stage-pill timer">⏱ {{ activeCountdown() }}s</span>
-            }
-            <span class="stage-pill">{{ stageLabel() }}</span>
           </div>
         </header>
+      }
 
-        @if (showLeaderboard()) {
-          <section class="leaderboard-stage">
-            <div class="lb-heading">
-              <h2>{{ ADSQuizMaster.quizAutoState().phase === 'finished' ? 'Final Quiz Leaderboard' : 'Quiz Leaderboard' }}</h2>
-              @if (ADSQuizMaster.quizAutoState().running && ADSQuizMaster.quizAutoState().phase === 'leaderboard' && phaseSecondsLeft() !== null) {
-                <span class="next-banner">Next question in {{ phaseSecondsLeft() }}s...</span>
-              }
-            </div>
-            <ol class="podium-list">
-              @for (entry of ADSQuizMaster.leaderboard().slice(0, 6); track entry.displayName; let idx = $index) {
-                <li [class.leader]="idx === 0">
-                  <span class="rank">#{{ idx + 1 }}</span>
-                  <span class="player">{{ entry.displayName }}</span>
-                  <strong class="points">{{ entry.score }} pts</strong>
-                </li>
-              } @empty {
-                <li class="empty-row">No scores recorded yet.</li>
-              }
-            </ol>
-          </section>
-        } @else {
-          @if (ADSQuizMaster.activePoll(); as poll) {
-            <section class="poll-stage">
-              <h2 class="poll-question">{{ poll.question }}</h2>
+      <div class="stage-body">
+        <main class="stage-main">
+          <!-- STAGE LEADERBOARD -->
+          @if (showLeaderboard()) {
+            <section class="stage-card">
+              <div class="card-kicker">LIVE QUIZ LEADERBOARD</div>
+              <h2>Top Scores</h2>
+              <div class="lb-list">
+                @for (row of ADSQuizMaster.leaderboard(); track $index; let idx = $index) {
+                  <div class="lb-row" [class.top3]="idx < 3">
+                    <span class="lb-rank">#{{ idx + 1 }}</span>
+                    <span class="lb-name">{{ row.displayName }}</span>
+                    <span class="lb-right">{{ row.correctCount ?? 0 }} correct</span>
+                    <strong class="lb-score">{{ row.score }} pts</strong>
+                  </div>
+                } @empty {
+                  <p class="empty-stage">No quiz scores recorded yet.</p>
+                }
+              </div>
+            </section>
+          } @else {
+            @if (ADSQuizMaster.activePoll(); as poll) {
+            <!-- ACTIVE POLL / QUIZ -->
+            <section class="stage-card">
+              <div class="poll-top">
+                <span class="card-kicker">{{ pollTypeLabel(poll.type) }}</span>
+                @if (secondsLeft() !== null) {
+                  <span class="big-timer">⏱ {{ secondsLeft() }}s</span>
+                }
+              </div>
+              <h2>{{ poll.question }}</h2>
 
               @if (poll.type === 'multiple_choice' || poll.type === 'quiz') {
-                <div class="bar-chart">
+                <div class="bars-list">
                   @for (opt of poll.options; track opt._id) {
                     <div
-                      class="bar-row"
-                      [class.correct]="poll.type === 'quiz' && poll.status === 'locked' && opt.isCorrect">
-                      <div class="bar-label-line">
-                        <span class="opt-text">{{ opt.text }}</span>
+                      class="bar-item"
+                      [class.correct-bar]="poll.type === 'quiz' && poll.status === 'locked' && opt.isCorrect">
+                      <div class="bar-label-row">
+                        <span>
+                          @if (poll.type === 'quiz' && poll.status === 'locked' && opt.isCorrect) { ✓ }
+                          {{ opt.text }}
+                        </span>
                         @if (poll.showResults) {
-                          <span class="opt-stats">
-                            <strong>{{ votePercent(opt.votes) }}%</strong>
-                            <em>({{ opt.votes }})</em>
-                          </span>
+                          <strong>{{ votePct(opt.votes) }}% ({{ opt.votes }})</strong>
                         }
                       </div>
                       <div class="bar-track">
-                        <div
-                          class="bar-fill"
-                          [style.width.%]="poll.showResults ? barWidth(opt.votes) : 0">
-                        </div>
+                        <div class="bar-fill" [style.width.%]="poll.showResults ? votePct(opt.votes) : 0"></div>
                       </div>
                     </div>
                   }
                 </div>
-
-                @if (!poll.showResults) {
-                  <p class="hidden-banner">Results hidden while voting is open</p>
-                }
               }
 
               @if (poll.type === 'word_cloud' || poll.type === 'open_text') {
-                <div class="cloud-wall">
-                  @for (item of ADSQuizMaster.wordCloud(); track item.word) {
-                    <span
-                      class="cloud-word"
-                      [style.fontSize.rem]="wordFontRem(item.count)"
-                      [style.opacity]="wordOpacity(item.count)">
-                      {{ item.word }}
+                <div class="stage-cloud">
+                  @for (w of ADSQuizMaster.wordCloud(); track w.word) {
+                    <span class="cloud-word" [style.fontSize.px]="18 + w.count * 6">
+                      {{ w.word }} <small>({{ w.count }})</small>
                     </span>
+                  } @empty {
+                    <p class="empty-stage">Waiting for audience responses...</p>
                   }
                 </div>
               }
 
-              @if (poll.type === 'rating') {
-                @if (ADSQuizMaster.ratingSummary(); as rs) {
-                  <div class="rating-stage">
-                    <div class="rating-score">{{ rs.average }} <span>/ 5 ★</span></div>
-                    <p>{{ rs.count }} audience ratings</p>
+              @if ((poll.type === 'rating' || poll.type === 'scale') && ADSQuizMaster.ratingSummary(); as rs) {
+                <div class="rating-stage">
+                  <div class="avg-hero">
+                    <strong>{{ rs.average }}</strong>
+                    <span>/ {{ poll.type === 'scale' ? 10 : 5 }}</span>
+                    <small>{{ rs.count }} responses</small>
                   </div>
-                }
+                  @if (rs.distribution?.length) {
+                    <div class="dist-bars">
+                      @for (d of rs.distribution; track d.value) {
+                        <div class="dist-col">
+                          <div class="dist-track">
+                            <div class="dist-fill" [style.height.%]="distPct(d.count, rs.count)"></div>
+                          </div>
+                          <span>{{ d.value }}</span>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
               }
 
-              <footer class="poll-footer">
-                <span>{{ totalVotes() }} total responses</span>
-
-                @if (revealNextLabel(); as label) {
-                  <span class="next-banner">{{ label }}</span>
-                }
-
-                <span class="status-badge" [class.locked]="poll.status === 'locked'">
-                  {{ poll.status === 'locked' ? 'Voting Locked' : 'Voting Open' }}
-                </span>
-              </footer>
-            </section>
-          } @else {
-            @if (highlightedQuestion(); as spotlight) {
-              <section class="spotlight-stage">
-                <div class="spotlight-card">
-                  <div class="spotlight-top">
-                    <span class="spotlight-tag">Live Q&amp;A Spotlight</span>
-                    <span class="upvote-pill">▲ {{ spotlight.upvotes }}</span>
-                  </div>
-                  <p class="spotlight-text">{{ spotlight.text }}</p>
-                  <div class="spotlight-author">— {{ spotlight.authorName }}</div>
+              @if (poll.type === 'ranking' && ADSQuizMaster.rankingSummary(); as rsum) {
+                <div class="bars-list">
+                  @for (item of rsum.items; track item.optionId; let idx = $index) {
+                    <div class="bar-item">
+                      <div class="bar-label-row">
+                        <span><strong>#{{ idx + 1 }}</strong> {{ item.text }}</span>
+                        <strong>{{ item.points }} pts · Avg #{{ item.averageRank }}</strong>
+                      </div>
+                      <div class="bar-track">
+                        <div class="bar-fill" [style.width.%]="rankPct(item.points, rsum.items[0].points || 1)"></div>
+                      </div>
+                    </div>
+                  }
                 </div>
-              </section>
+              }
+            </section>
             } @else {
-              <section class="qa-wall">
-                @for (q of approvedQuestions().slice(0, 4); track q._id) {
-                  <article class="wall-card">
-                    <div class="wall-votes">▲ {{ q.upvotes }}</div>
-                    <div class="wall-body">
-                      <p>{{ q.text }}</p>
-                      <small>{{ q.authorName }}</small>
+            <!-- LIVE Q&A ON STAGE -->
+            <section class="stage-card">
+              <div class="card-kicker">AUDIENCE Q&amp;A</div>
+              @if (highlightedQuestion(); as hq) {
+                <div class="highlight-box">
+                  <p class="hq-text">{{ hq.text }}</p>
+                  <div class="hq-foot">
+                    <span>— {{ hq.authorName }}</span>
+                    <strong>▲ {{ hq.upvotes }} upvotes</strong>
+                  </div>
+                </div>
+              }
+
+              <div class="stage-qa-list">
+                @for (q of topQuestions(); track q._id) {
+                  <article class="stage-qa-item">
+                    <p>{{ q.text }}</p>
+                    <div class="qa-meta">
+                      <span>{{ q.authorName }}</span>
+                      <strong>▲ {{ q.upvotes }}</strong>
                     </div>
                   </article>
                 } @empty {
-                  <div class="empty-stage">
-                    <p>Scan the QR code to ask the first question.</p>
-                  </div>
+                  <p class="empty-stage">Scan the QR code to ask the first question.</p>
                 }
-              </section>
+              </div>
+            </section>
             }
           }
-        }
-      </main>
+        </main>
 
-      @if (qrFullscreen()) {
-        <div class="qr-overlay" (click)="qrFullscreen.set(false)">
-          <div class="qr-overlay-box" (click)="$event.stopPropagation()">
-            <p class="overlay-kicker">Join live at {{ joinHost }}</p>
-            <div class="overlay-code">#{{ ADSQuizMaster.joinCode() }}</div>
-            <img [src]="qrDataUrl()" alt="Fullscreen join QR code" />
-            <button class="close-btn" (click)="qrFullscreen.set(false)">Dismiss [Esc]</button>
-          </div>
-        </div>
-      }
+        @if (!embedMode()) {
+          <aside class="qr-rail">
+            <div class="qr-card">
+              <span class="qr-kicker">SCAN TO JOIN</span>
+              <img [src]="qrImageUrl()" alt="Join room QR code" class="qr-img" />
+              <div class="qr-code">#{{ ADSQuizMaster.joinCode() }}</div>
+              <small class="qr-url">{{ joinDisplayUrl() }}</small>
+            </div>
+          </aside>
+        }
+      </div>
     </div>
   `,
   styles: [`
-    :host {
-      display: block;
-      height: 100vh;
-      width: 100vw;
-      overflow: hidden;
-      background: #090e1a;
-      color: #f8fafc;
-      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    .stage-shell { min-height: 100vh; padding: 1.5rem 2rem; background: #f8fafc; color: #0f172a; position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 1.25rem; }
+    .stage-shell.dark-stage { background: #0f172a; color: #f8fafc; }
+    .stage-shell.embed-mode { padding: 0.85rem; }
+    .reactions-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
+    .float-emoji { position: absolute; bottom: 20px; font-size: 2.3rem; animation: riseFade 2.5s ease-out forwards; }
+    @keyframes riseFade {
+      0% { transform: translateY(0) scale(0.8); opacity: 0.95; }
+      100% { transform: translateY(-420px) scale(1.35); opacity: 0; }
     }
-
-    .present-canvas {
-      display: grid;
-      grid-template-columns: 320px 1fr;
-      height: 100%;
-    }
-
-    .qr-rail {
-      background: #111827;
-      border-right: 1px solid #1f2937;
-      padding: 2rem 1.5rem;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1.25rem;
-    }
-
-    .brand-tag { font-size: 1.05rem; color: #94a3b8; text-align: center; }
-    .brand-tag strong { color: #f8fafc; display: block; margin-top: 0.2rem; }
-    .join-code { font-size: 2.5rem; font-weight: 800; letter-spacing: 0.08em; color: #38bdf8; }
-
-    .qr-card {
-      background: #ffffff;
-      border: none;
-      border-radius: 16px;
-      padding: 1rem;
-      width: 100%;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.5rem;
-      color: #0f172a;
-      font-weight: 700;
-      font-size: 0.95rem;
-    }
-
-    .qr-card img { width: 220px; height: 220px; display: block; }
-    .rail-meta { display: flex; gap: 1.5rem; margin-top: auto; }
-    .metric { text-align: center; }
-    .metric strong { display: block; font-size: 2rem; color: #f8fafc; }
-    .metric span { font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
-    .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
-    .controls button {
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 0.45rem 0.75rem;
-      font-size: 0.85rem;
-    }
-
-    .stage { padding: 2.5rem 3.5rem; display: flex; flex-direction: column; min-width: 0; }
-    .stage-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 2rem;
-      border-bottom: 1px solid #1e293b;
-      padding-bottom: 1rem;
-    }
-    .stage-header h1 { margin: 0; font-size: clamp(1.5rem, 2.2vw, 2.2rem); font-weight: 700; }
-    .header-pills { display: flex; gap: 0.6rem; align-items: center; }
-    .stage-pill {
-      background: #1e293b;
-      color: #38bdf8;
-      padding: 0.4rem 0.95rem;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.9rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-    .stage-pill.progress { background: #0c4a6e; color: #e0f2fe; }
-    .stage-pill.timer { background: #78350f; color: #fde68a; }
-    .stage-pill.paused { background: #475569; color: #f8fafc; }
-
-    .poll-stage { display: flex; flex-direction: column; flex: 1; justify-content: center; }
-    .poll-question { font-size: clamp(2rem, 3.4vw, 3.2rem); line-height: 1.2; margin: 0 0 2.25rem; }
-    .bar-chart { display: flex; flex-direction: column; gap: 1.4rem; }
-    .bar-label-line {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 0.45rem;
-      font-size: clamp(1.25rem, 1.9vw, 1.75rem);
-    }
-    .opt-stats strong { color: #38bdf8; margin-right: 0.4rem; }
-    .opt-stats em { font-style: normal; color: #94a3b8; font-size: 0.85em; }
-    .bar-track { height: 36px; background: #1e293b; border-radius: 10px; overflow: hidden; }
-    .bar-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #0284c7, #38bdf8);
-      border-radius: 10px;
-      transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .bar-row.correct .bar-fill { background: linear-gradient(90deg, #059669, #34d399); }
-    .bar-row.correct .opt-text::after { content: '  ✓'; color: #34d399; font-weight: 800; }
-    .hidden-banner { margin-top: 2rem; text-align: center; color: #94a3b8; font-size: 1.4rem; }
-    .poll-footer {
-      margin-top: auto;
-      padding-top: 1.5rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1rem;
-      font-size: 1.15rem;
-      color: #94a3b8;
-    }
-    .next-banner {
-      background: #1e293b;
-      color: #fde68a;
-      padding: 0.4rem 1rem;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 1rem;
-    }
-    .status-badge { padding: 0.35rem 0.9rem; border-radius: 8px; background: #064e3b; color: #6ee7b7; font-weight: 700; }
-    .status-badge.locked { background: #7f1d1d; color: #fca5a5; }
-    .cloud-wall { display: flex; flex-wrap: wrap; gap: 1.2rem 1.8rem; align-items: center; justify-content: center; padding: 2rem 0; }
-    .cloud-word { font-weight: 800; color: #38bdf8; line-height: 1.1; transition: font-size 250ms ease; }
-    .rating-stage { text-align: center; padding: 3rem 0; }
-    .rating-score { font-size: 5rem; font-weight: 900; color: #facc15; }
-    .rating-score span { font-size: 2.5rem; color: #94a3b8; }
-
-    .spotlight-stage { flex: 1; display: flex; align-items: center; justify-content: center; }
-    .spotlight-card {
-      background: #111827;
-      border: 2px solid #38bdf8;
-      border-radius: 24px;
-      padding: 3rem 3.5rem;
-      width: 100%;
-      max-width: 980px;
-      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.55);
-    }
-    .spotlight-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.75rem; }
-    .spotlight-tag { color: #38bdf8; font-weight: 800; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 0.08em; }
-    .upvote-pill { background: #0284c7; color: #ffffff; padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1.35rem; font-weight: 800; }
-    .spotlight-text { font-size: clamp(2.1rem, 3.8vw, 3.4rem); line-height: 1.3; margin: 0 0 2rem; font-weight: 700; }
-    .spotlight-author { font-size: 1.45rem; color: #94a3b8; }
-
-    .qa-wall { display: flex; flex-direction: column; gap: 1.25rem; }
-    .wall-card {
-      display: grid;
-      grid-template-columns: 110px 1fr;
-      gap: 1.5rem;
-      align-items: center;
-      background: #111827;
-      border: 1px solid #1f2937;
-      border-radius: 16px;
-      padding: 1.5rem 2rem;
-    }
-    .wall-votes { font-size: 1.75rem; font-weight: 800; color: #38bdf8; text-align: center; }
-    .wall-body p { margin: 0 0 0.4rem; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.3; }
-    .wall-body small { font-size: 1.05rem; color: #94a3b8; }
-    .empty-stage { margin: auto; font-size: 2rem; color: #64748b; }
-
-    .lb-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-    .leaderboard-stage h2 { font-size: 2.5rem; margin: 0; }
-    .podium-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 1rem; }
-    .podium-list li {
-      display: grid;
-      grid-template-columns: 80px 1fr auto;
-      align-items: center;
-      background: #111827;
-      border: 1px solid #1f2937;
-      border-radius: 14px;
-      padding: 1.2rem 1.75rem;
-      font-size: 1.65rem;
-    }
-    .podium-list li.leader { border-color: #facc15; background: #1c1917; }
-    .podium-list li.empty-row { grid-template-columns: 1fr; color: #94a3b8; text-align: center; }
-    .rank { color: #94a3b8; font-weight: 800; }
-    .leader .rank { color: #facc15; }
-    .points { color: #38bdf8; }
-
-    .qr-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(9, 14, 26, 0.92);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-    }
-    .qr-overlay-box {
-      background: #ffffff;
-      color: #0f172a;
-      border-radius: 28px;
-      padding: 2.5rem 3.5rem;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1rem;
-    }
-    .overlay-kicker { margin: 0; font-size: 1.4rem; color: #475569; }
-    .overlay-code { font-size: 3.5rem; font-weight: 900; letter-spacing: 0.1em; }
-    .qr-overlay-box img { width: min(48vh, 420px); height: min(48vh, 420px); }
-    .close-btn {
-      margin-top: 0.5rem;
-      background: #0f172a;
-      color: #ffffff;
-      border: none;
-      border-radius: 10px;
-      padding: 0.7rem 1.4rem;
-      font-size: 1rem;
-      font-weight: 700;
-    }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .stage-brand { display: flex; align-items: center; gap: 0.9rem; }
+    .stage-logo { max-height: 48px; max-width: 140px; object-fit: contain; border-radius: 8px; }
+    .stage-brand h1 { margin: 0; font-size: 1.7rem; }
+    .stage-brand small { color: #64748b; font-size: 0.95rem; }
+    .dark-stage .stage-brand small { color: #94a3b8; }
+    .stage-meta { display: flex; align-items: center; gap: 0.65rem; }
+    .live-badge { background: #064e3b; color: #a7f3d0; padding: 0.35rem 0.75rem; border-radius: 999px; font-weight: 800; font-size: 0.88rem; }
+    .toggle-btn { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 0.45rem 0.85rem; font-weight: 700; font-size: 0.84rem; }
+    .stage-body { display: grid; grid-template-columns: 1fr 270px; gap: 1.5rem; flex: 1; align-items: start; }
+    .embed-mode .stage-body { grid-template-columns: 1fr; }
+    @media (max-width: 900px) { .stage-body { grid-template-columns: 1fr; } }
+    .stage-card { background: #ffffff; border-radius: 18px; padding: 1.8rem; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); }
+    .dark-stage .stage-card { background: #1e293b; border: 1px solid #334155; }
+    .card-kicker { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.08em; color: var(--accent, #0284c7); margin-bottom: 0.4rem; }
+    .stage-card h2 { margin: 0 0 1.25rem; font-size: 1.85rem; line-height: 1.25; }
+    .poll-top { display: flex; justify-content: space-between; align-items: center; }
+    .big-timer { background: #fef3c7; color: #92400e; font-size: 1.15rem; font-weight: 800; padding: 0.3rem 0.8rem; border-radius: 999px; }
+    .bars-list { display: flex; flex-direction: column; gap: 0.9rem; }
+    .bar-item { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.7rem 0.9rem; border-radius: 12px; background: #f8fafc; color: #0f172a; }
+    .dark-stage .bar-item { background: #0f172a; color: #f8fafc; }
+    .bar-item.correct-bar { border: 2px solid #10b981; background: #d1fae5; color: #065f46; }
+    .bar-label-row { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 1.1rem; font-weight: 700; }
+    .bar-track { height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .dark-stage .bar-track { background: #334155; }
+    .bar-fill { height: 100%; background: var(--accent, #0284c7); border-radius: 999px; transition: width 0.35s ease; }
+    .correct-bar .bar-fill { background: #10b981; }
+    .stage-cloud { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: 1rem 0; }
+    .cloud-word { font-weight: 800; color: var(--accent, #0284c7); }
+    .cloud-word small { font-size: 0.55em; color: #64748b; }
+    .rating-stage { display: flex; flex-direction: column; gap: 1.2rem; }
+    .avg-hero { display: flex; align-items: baseline; gap: 0.5rem; }
+    .avg-hero strong { font-size: 3.4rem; color: var(--accent, #0284c7); }
+    .avg-hero span { font-size: 1.4rem; color: #64748b; font-weight: 700; }
+    .avg-hero small { margin-left: 0.75rem; font-size: 1rem; color: #64748b; }
+    .dist-bars { display: flex; gap: 0.65rem; align-items: flex-end; height: 150px; padding-top: 0.5rem; }
+    .dist-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; height: 100%; }
+    .dist-track { flex: 1; width: 100%; max-width: 44px; background: #e2e8f0; border-radius: 8px; display: flex; align-items: flex-end; overflow: hidden; }
+    .dark-stage .dist-track { background: #334155; }
+    .dist-fill { width: 100%; background: var(--accent, #0284c7); border-radius: 8px 8px 0 0; min-height: 4px; }
+    .highlight-box { background: var(--accent, #0284c7); color: #ffffff; border-radius: 14px; padding: 1.3rem 1.5rem; margin-bottom: 1.15rem; }
+    .hq-text { margin: 0 0 0.75rem; font-size: 1.5rem; font-weight: 700; line-height: 1.35; }
+    .hq-foot { display: flex; justify-content: space-between; font-size: 0.95rem; opacity: 0.95; }
+    .stage-qa-list { display: flex; flex-direction: column; gap: 0.75rem; }
+    .stage-qa-item { background: #f8fafc; color: #0f172a; border-radius: 12px; padding: 0.95rem 1.1rem; }
+    .dark-stage .stage-qa-item { background: #0f172a; color: #f8fafc; }
+    .stage-qa-item p { margin: 0 0 0.45rem; font-size: 1.12rem; font-weight: 600; }
+    .qa-meta { display: flex; justify-content: space-between; font-size: 0.86rem; color: #64748b; }
+    .lb-list { display: flex; flex-direction: column; gap: 0.65rem; }
+    .lb-row { display: grid; grid-template-columns: 58px 1fr auto auto; gap: 0.85rem; align-items: center; padding: 0.8rem 1rem; border-radius: 12px; background: #f8fafc; color: #0f172a; font-size: 1.1rem; }
+    .dark-stage .lb-row { background: #0f172a; color: #f8fafc; }
+    .lb-row.top3 { border: 2px solid #f59e0b; background: #fffbeb; color: #0f172a; }
+    .lb-rank { font-weight: 800; color: var(--accent, #0284c7); }
+    .lb-name { font-weight: 700; }
+    .lb-right { font-size: 0.88rem; color: #64748b; }
+    .lb-score { font-weight: 800; }
+    .qr-card { background: #ffffff; color: #0f172a; border-radius: 18px; padding: 1.25rem; text-align: center; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+    .qr-kicker { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; color: #64748b; }
+    .qr-img { width: 210px; height: 210px; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .qr-code { font-size: 1.65rem; font-weight: 900; color: var(--accent, #0284c7); letter-spacing: 0.04em; }
+    .qr-url { font-size: 0.76rem; color: #64748b; word-break: break-all; }
+    .empty-stage { color: #64748b; font-size: 1.1rem; text-align: center; padding: 2rem 0; }
   `]
 })
 export class PresentViewComponent implements OnInit, OnDestroy {
   ADSQuizMaster = inject(ADSQuizMasterSocketService);
   private route = inject(ActivatedRoute);
 
-  qrDataUrl = signal('');
-  qrFullscreen = signal(false);
-  showLeaderboard = this.ADSQuizMaster.stageLeaderboard;
-  pollSecondsLeft = signal<number | null>(null);
-  phaseSecondsLeft = signal<number | null>(null);
-  joinHost = window.location.host;
+  embedMode = signal(false);
+  localLeaderboard = signal(false);
+  secondsLeft = signal<number | null>(null);
   private tickHandle: ReturnType<typeof setInterval> | null = null;
 
-  approvedQuestions = computed(() =>
-    this.ADSQuizMaster.questions().filter((q) => q.status === 'approved')
+  isDark = computed(() => this.ADSQuizMaster.currentEvent()?.themeMode === 'dark');
+  brandColor = computed(() => this.ADSQuizMaster.currentEvent()?.brandColor || '#0284c7');
+  showLeaderboard = computed(() => this.ADSQuizMaster.stageLeaderboard() || this.localLeaderboard());
+
+  joinFullUrl = computed(() => `${window.location.origin}/join/${this.ADSQuizMaster.joinCode()}`);
+  joinDisplayUrl = computed(() => `${window.location.host}/join/${this.ADSQuizMaster.joinCode()}`);
+  qrImageUrl = computed(() =>
+    `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(this.joinFullUrl())}`
   );
 
   highlightedQuestion = computed(() =>
-    this.ADSQuizMaster.questions().find((q) => q.isHighlighted && q.status !== 'archived') || null
+    this.ADSQuizMaster.questions().find((q) => q.isHighlighted && q.status === 'approved') || null
   );
 
-  activeCountdown = computed(() => {
-    const auto = this.ADSQuizMaster.quizAutoState();
-    if (auto.running && !auto.paused) {
-      return this.phaseSecondsLeft();
-    }
-    return this.pollSecondsLeft();
-  });
-
-  revealNextLabel = computed(() => {
-    const auto = this.ADSQuizMaster.quizAutoState();
-    const secs = this.phaseSecondsLeft();
-    if (!auto.running || auto.phase !== 'reveal' || secs === null) return null;
-    const isLast = auto.currentIndex + 1 >= auto.total;
-    if (isLast) return `Final leaderboard in ${secs}s...`;
-    if (auto.leaderboardSeconds > 0) return `Leaderboard in ${secs}s...`;
-    return `Next question in ${secs}s...`;
-  });
-
-  totalVotes = computed(() => {
-    const poll = this.ADSQuizMaster.activePoll();
-    if (!poll) return 0;
-    if (poll.type === 'word_cloud' || poll.type === 'open_text') {
-      return this.ADSQuizMaster.wordCloud().reduce((sum, w) => sum + w.count, 0);
-    }
-    if (poll.type === 'rating') {
-      return this.ADSQuizMaster.ratingSummary()?.count || 0;
-    }
-    return poll.options.reduce((sum, o) => sum + o.votes, 0);
-  });
-
-  maxCloudCount = computed(() =>
-    Math.max(1, ...this.ADSQuizMaster.wordCloud().map((w) => w.count))
+  topQuestions = computed(() =>
+    this.ADSQuizMaster.questions()
+      .filter((q) => q.status === 'approved' && !q.isHighlighted)
+      .slice(0, 6)
   );
 
-  stageLabel = computed(() => {
-    if (this.showLeaderboard()) return 'Leaderboard';
-    if (this.ADSQuizMaster.activePoll()?.type === 'quiz') return 'Live Quiz';
-    if (this.ADSQuizMaster.activePoll()) return 'Live Poll';
-    if (this.highlightedQuestion()) return 'Spotlight';
-    return 'Audience Q&A';
-  });
+  totalVotes = computed(() =>
+    (this.ADSQuizMaster.activePoll()?.options || []).reduce((sum, o) => sum + o.votes, 0)
+  );
 
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
+    this.embedMode.set(this.route.snapshot.queryParamMap.get('embed') === '1');
+    const code = this.route.snapshot.paramMap.get('code');
+    if (code) {
+      this.ADSQuizMaster.joinRoom(code, 'present').catch(() => {});
+    }
+
     this.tickHandle = setInterval(() => {
-      const now = Date.now();
-      const pollEnd = this.ADSQuizMaster.pollEndsAt();
-      this.pollSecondsLeft.set(pollEnd ? Math.max(0, Math.ceil((pollEnd - now) / 1000)) : null);
-
-      const phaseEnd = this.ADSQuizMaster.quizAutoState().phaseEndsAt;
-      this.phaseSecondsLeft.set(phaseEnd ? Math.max(0, Math.ceil((phaseEnd - now) / 1000)) : null);
+      const endsAt = this.ADSQuizMaster.pollEndsAt();
+      this.secondsLeft.set(endsAt ? Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)) : null);
     }, 250);
-
-    const code = (this.route.snapshot.paramMap.get('code') || '').trim().toUpperCase();
-    if (!code) return;
-
-    await this.ADSQuizMaster.joinRoom(code, 'participant');
-
-    const joinUrl = `${window.location.origin}/join/${code}`;
-    const dataUrl = await toDataURL(joinUrl, {
-      width: 520,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#000000', light: '#ffffff' }
-    });
-    this.qrDataUrl.set(dataUrl);
   }
 
   ngOnDestroy(): void {
     if (this.tickHandle) clearInterval(this.tickHandle);
   }
 
-  votePercent(count: number): number {
+  @HostListener('window:keydown', ['$event'])
+  onKeyDown(ev: KeyboardEvent): void {
+    if (ev.key.toLowerCase() === 'l' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      this.localLeaderboard.set(!this.showLeaderboard());
+    }
+  }
+
+  pollTypeLabel(type: string): string {
+    if (type === 'quiz') return 'LIVE QUIZ';
+    if (type === 'word_cloud') return 'WORD CLOUD';
+    if (type === 'scale') return '1–10 SCALE POLL';
+    if (type === 'ranking') return 'PRIORITY RANKING';
+    if (type === 'rating') return 'STAR RATING';
+    if (type === 'open_text') return 'OPEN RESPONSES';
+    return 'LIVE POLL';
+  }
+
+  votePct(count: number): number {
     const total = this.totalVotes();
     return total ? Math.round((count / total) * 100) : 0;
   }
 
-  barWidth(count: number): number {
-    if (!count) return 0;
-    return Math.max(3, this.votePercent(count));
+  distPct(count: number, total: number): number {
+    return total ? Math.max(6, Math.round((count / total) * 100)) : 0;
   }
 
-  wordFontRem(count: number): number {
-    const ratio = count / this.maxCloudCount();
-    return +(1.4 + ratio * 3.4).toFixed(2);
-  }
-
-  wordOpacity(count: number): number {
-    const ratio = count / this.maxCloudCount();
-    return +(0.55 + ratio * 0.45).toFixed(2);
-  }
-
-  toggleFullscreen(): void {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
-  }
-
-  @HostListener('window:keydown', ['$event'])
-  onShortcut(e: KeyboardEvent): void {
-    const key = e.key.toLowerCase();
-    if (key === 'escape') this.qrFullscreen.set(false);
-    if (key === 'q') this.qrFullscreen.update((v) => !v);
-    if (key === 'l' && this.ADSQuizMaster.leaderboard().length) this.showLeaderboard.update((v) => !v);
-    if (key === 'f') this.toggleFullscreen();
+  rankPct(pts: number, topPts: number): number {
+    return topPts > 0 ? Math.max(8, Math.round((pts / topPts) * 100)) : 0;
   }
 }

@@ -1,8 +1,21 @@
-import { Component, inject, signal } from '@angular/core';
-import { FormsModule, NgForm } from '@angular/forms';
+import { AfterViewInit, Component, ElementRef, NgZone, ViewChild, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { HostAuthService } from '../services/host-auth.service';
 import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.service';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (cfg: { client_id: string; callback: (res: { credential: string }) => void }) => void;
+          renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+        };
+      };
+    };
+  }
+}
 
 @Component({
   selector: 'app-host-login',
@@ -11,68 +24,64 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
   template: `
     <div class="auth-shell">
       <div class="auth-card">
-        <h1>{{ mode() === 'login' ? 'Host Sign In' : 'Create Host Account' }}</h1>
+        <div class="brand">
+          <div class="brand-badge">Q</div>
+          <div>
+            <h1>ADSQuizMaster</h1>
+            <p>Live Q&amp;A, Polls, Word Clouds &amp; Auto-Quiz Studio</p>
+          </div>
+        </div>
 
-        @if (errorMsg()) {
-          <div class="error-toast">{{ errorMsg() }}</div>
+        <div class="mode-tabs">
+          <button type="button" [class.active]="mode() === 'login'" (click)="setMode('login')">Sign In</button>
+          <button type="button" [class.active]="mode() === 'register'" (click)="setMode('register')">Create Host Account</button>
+        </div>
+
+        @if (error()) {
+          <div class="error-box">{{ error() }}</div>
         }
 
-        <form #authForm="ngForm" (ngSubmit)="submit(authForm)">
+        <form (ngSubmit)="submit()" class="auth-form">
           @if (mode() === 'register') {
             <label>
-              Full Name
-              <input
-                [(ngModel)]="name"
-                #nameCtrl="ngModel"
-                name="name"
-                required
-                placeholder="Your name" />
-              @if (nameCtrl.invalid && nameCtrl.touched) {
-                <small class="field-err">Full Name is required.</small>
-              }
+              <span>Full Name</span>
+              <input [(ngModel)]="name" name="name" placeholder="Your full name" required />
             </label>
           }
 
           <label>
-            Email
-            <input
-              [(ngModel)]="email"
-              #emailCtrl="ngModel"
-              name="email"
-              type="email"
-              email
-              required
-              placeholder="host@company.com" />
-            @if (emailCtrl.invalid && emailCtrl.touched) {
-              <small class="field-err">Enter a valid email address.</small>
-            }
+            <span>Email Address</span>
+            <input [(ngModel)]="email" name="email" type="email" placeholder="host@company.com" required />
           </label>
 
           <label>
-            Password
+            <span>Password</span>
             <input
               [(ngModel)]="password"
-              #passCtrl="ngModel"
               name="password"
               type="password"
-              minlength="8"
-              required
-              placeholder="Min 8 characters" />
-            @if (passCtrl.invalid && passCtrl.touched) {
-              <small class="field-err">Password must be at least 8 characters.</small>
-            }
+              [placeholder]="mode() === 'register' ? 'Minimum 8 characters' : 'Enter password'"
+              required />
           </label>
 
-          <button type="submit" class="primary-btn" [disabled]="busy()">
-            {{ busy() ? 'Working...' : (mode() === 'login' ? 'Sign In' : 'Register & Continue') }}
+          <button type="submit" class="primary-btn" [disabled]="loading()">
+            {{ loading() ? 'Please wait...' : (mode() === 'login' ? 'Sign In' : 'Create Free Account') }}
           </button>
         </form>
 
-        <div class="auth-footer">
-          <button type="button" class="link-btn" (click)="toggleMode()">
-            {{ mode() === 'login' ? 'Need an account? Register' : 'Already registered? Sign in' }}
-          </button>
-          <a routerLink="/join">Joining as participant?</a>
+        <div class="divider"><span>OR</span></div>
+
+        <div class="google-section">
+          <div #googleBtnContainer class="google-btn-wrap"></div>
+          @if (!googleEnabled()) {
+            <p class="google-hint">
+              To enable 1-click Google Sign-Up / Sign-In, set <code>GOOGLE_CLIENT_ID</code> in Render Environment Variables.
+            </p>
+          }
+        </div>
+
+        <div class="footer-links">
+          <a routerLink="/join">← Joining a live session as a participant?</a>
         </div>
       </div>
     </div>
@@ -84,68 +93,174 @@ import { ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.ser
       align-items: center;
       justify-content: center;
       padding: 1.5rem;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0f172a 100%);
     }
     .auth-card {
+      width: 100%;
+      max-width: 430px;
       background: #ffffff;
       border-radius: 16px;
       padding: 2rem;
-      width: 100%;
-      max-width: 420px;
-      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
     }
-    h1 { margin: 0 0 1.5rem; font-size: 1.5rem; }
-    form { display: flex; flex-direction: column; gap: 1rem; }
-    label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; font-size: 0.9rem; }
-    input { padding: 0.7rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 8px; }
-    .field-err { color: #b91c1c; font-weight: 500; font-size: 0.82rem; }
+    .brand { display: flex; align-items: center; gap: 0.85rem; margin-bottom: 1.4rem; }
+    .brand-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: #0284c7;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      font-weight: 800;
+    }
+    .brand h1 { margin: 0; font-size: 1.4rem; color: #0f172a; }
+    .brand p { margin: 0.15rem 0 0; font-size: 0.82rem; color: #64748b; }
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 1.2rem;
+    }
+    .mode-tabs button {
+      border: none;
+      background: transparent;
+      padding: 0.55rem;
+      border-radius: 8px;
+      font-weight: 700;
+      color: #475569;
+    }
+    .mode-tabs button.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+    .error-box {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+    }
+    .auth-form { display: flex; flex-direction: column; gap: 0.85rem; }
+    .auth-form label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.84rem; font-weight: 600; color: #334155; }
+    .auth-form input { padding: 0.68rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.94rem; }
     .primary-btn {
+      margin-top: 0.3rem;
       background: #0284c7;
       color: #ffffff;
       border: none;
-      border-radius: 8px;
-      padding: 0.8rem;
+      border-radius: 9px;
+      padding: 0.78rem;
+      font-size: 0.95rem;
       font-weight: 700;
-      margin-top: 0.5rem;
     }
     .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .auth-footer {
-      margin-top: 1.25rem;
+    .divider {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      font-size: 0.9rem;
+      margin: 1.2rem 0;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      font-weight: 700;
     }
-    .link-btn { background: none; border: none; color: #0284c7; padding: 0; font-weight: 600; }
-    a { color: #475569; }
+    .divider::before, .divider::after { content: ''; flex: 1; border-bottom: 1px solid #e2e8f0; }
+    .divider span { padding: 0 0.75rem; }
+    .google-section { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+    .google-btn-wrap { display: flex; justify-content: center; width: 100%; min-height: 40px; }
+    .google-hint { margin: 0; font-size: 0.78rem; color: #64748b; text-align: center; line-height: 1.4; }
+    .google-hint code { background: #f1f5f9; padding: 0.1rem 0.35rem; border-radius: 4px; color: #0f172a; }
+    .footer-links { margin-top: 1.25rem; text-align: center; font-size: 0.84rem; }
+    .footer-links a { color: #0284c7; text-decoration: none; font-weight: 600; }
   `]
 })
-export class HostLoginComponent {
+export class HostLoginComponent implements AfterViewInit {
   private auth = inject(HostAuthService);
   private ADSQuizMaster = inject(ADSQuizMasterSocketService);
   private router = inject(Router);
+  private zone = inject(NgZone);
+
+  @ViewChild('googleBtnContainer') googleBtnContainer?: ElementRef<HTMLDivElement>;
 
   mode = signal<'login' | 'register'>('login');
-  busy = signal(false);
-  errorMsg = signal<string | null>(null);
+  loading = signal(false);
+  error = signal<string | null>(null);
+  googleEnabled = signal(false);
 
   name = '';
   email = '';
   password = '';
 
-  toggleMode(): void {
-    this.errorMsg.set(null);
-    this.mode.update((m) => (m === 'login' ? 'register' : 'login'));
+  constructor() {
+    if (this.auth.isLoggedIn()) {
+      this.router.navigateByUrl('/dashboard');
+    }
   }
 
-  async submit(form: NgForm): Promise<void> {
-    if (form.invalid) {
-      form.control.markAllAsTouched();
-      this.errorMsg.set('Fix the highlighted fields before continuing.');
+  async ngAfterViewInit(): Promise<void> {
+    try {
+      const cfg = await this.auth.getPublicConfig();
+      if (cfg.googleClientId) {
+        this.googleEnabled.set(true);
+        this.initGoogleButton(cfg.googleClientId);
+      }
+    } catch {
+      // Email login stays available even while free Render container wakes up
+    }
+  }
+
+  private initGoogleButton(clientId: string, retries = 12): void {
+    const gsi = window.google?.accounts?.id;
+    const host = this.googleBtnContainer?.nativeElement;
+    if (!gsi || !host) {
+      if (retries > 0) setTimeout(() => this.initGoogleButton(clientId, retries - 1), 300);
       return;
     }
 
-    this.busy.set(true);
-    this.errorMsg.set(null);
+    gsi.initialize({
+      client_id: clientId,
+      callback: (response) => {
+        this.zone.run(() => this.handleGoogleCredential(response.credential));
+      }
+    });
+
+    gsi.renderButton(host, {
+      theme: 'outline',
+      size: 'large',
+      width: 340,
+      text: 'continue_with',
+      shape: 'rectangular'
+    });
+  }
+
+  private async handleGoogleCredential(credential: string): Promise<void> {
+    this.error.set(null);
+    this.loading.set(true);
+    try {
+      await this.auth.loginWithGoogle(credential);
+      this.ADSQuizMaster.refreshSocketAuth();
+      await this.router.navigateByUrl('/dashboard');
+    } catch (err: any) {
+      this.error.set(err?.error?.error || 'Google Sign-In failed.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  setMode(next: 'login' | 'register'): void {
+    this.mode.set(next);
+    this.error.set(null);
+  }
+
+  async submit(): Promise<void> {
+    this.error.set(null);
+    this.loading.set(true);
     try {
       if (this.mode() === 'register') {
         await this.auth.register(this.name.trim(), this.email.trim(), this.password);
@@ -153,11 +268,11 @@ export class HostLoginComponent {
         await this.auth.login(this.email.trim(), this.password);
       }
       this.ADSQuizMaster.refreshSocketAuth();
-      await this.router.navigate(['/dashboard']);
+      await this.router.navigateByUrl('/dashboard');
     } catch (err: any) {
-      this.errorMsg.set(err?.error?.error || 'Authentication failed');
+      this.error.set(err?.error?.error || 'Authentication failed.');
     } finally {
-      this.busy.set(false);
+      this.loading.set(false);
     }
   }
 }

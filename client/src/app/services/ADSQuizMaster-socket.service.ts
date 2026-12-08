@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { io, Socket } from 'socket.io-client';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { HostAuthService } from './host-auth.service';
+import { HostAuthService, PlanFeatures } from './host-auth.service';
 
 export interface EventItem {
   _id: string;
@@ -12,7 +12,18 @@ export interface EventItem {
   moderationEnabled: boolean;
   activePollId: string | null;
   status: 'live' | 'ended';
+  hasPasscode: boolean;
+  isLocked: boolean;
+  allowAnonymousQa: boolean;
+  profanityFilter: boolean;
+  reactionsEnabled: boolean;
+  brandColor: string;
+  brandLogoUrl: string;
+  themeMode: 'light' | 'dark';
+  welcomeMessage: string;
   createdAt: string;
+  accessRole?: 'owner' | 'cohost';
+  liveParticipants?: number;
 }
 
 export interface QuestionItem {
@@ -34,7 +45,7 @@ export interface PollOption {
 
 export interface PollItem {
   _id: string;
-  type: 'multiple_choice' | 'word_cloud' | 'rating' | 'open_text' | 'quiz';
+  type: 'multiple_choice' | 'word_cloud' | 'rating' | 'scale' | 'ranking' | 'open_text' | 'quiz';
   question: string;
   options: PollOption[];
   status: 'draft' | 'active' | 'locked';
@@ -46,6 +57,18 @@ export interface PollItem {
 export interface RatingSummary {
   count: number;
   average: number;
+  distribution?: { value: number; count: number }[];
+}
+
+export interface RankingSummary {
+  ballots: number;
+  items: {
+    optionId: string;
+    text: string;
+    points: number;
+    firstChoices: number;
+    averageRank: number;
+  }[];
 }
 
 export interface QuizAutoState {
@@ -58,6 +81,26 @@ export interface QuizAutoState {
   phaseEndsAt: number | null;
   revealSeconds: number;
   leaderboardSeconds: number;
+}
+
+export interface OwnerPlanSnapshot {
+  tier: string;
+  label: string;
+  maxParticipants: number;
+  maxPollsPerEvent: number;
+  features: PlanFeatures;
+}
+
+export interface RoomAnalytics {
+  uniqueParticipants: number;
+  totalVotes: number;
+  totalQuestions: number;
+}
+
+export interface StageReactionEvent {
+  id: string;
+  emoji: string;
+  leftPct: number;
 }
 
 const DEFAULT_AUTO_STATE: QuizAutoState = {
@@ -83,18 +126,25 @@ export class ADSQuizMasterSocketService {
   });
 
   readonly clientId = this.getOrCreateClientId();
+  readonly currentEvent = signal<EventItem | null>(null);
   readonly eventTitle = signal('');
   readonly joinCode = signal('');
+  readonly ownerPlan = signal<OwnerPlanSnapshot | null>(null);
+  readonly liveParticipants = signal(0);
+  readonly analytics = signal<RoomAnalytics>({ uniqueParticipants: 0, totalVotes: 0, totalQuestions: 0 });
   readonly questions = signal<QuestionItem[]>([]);
   readonly polls = signal<PollItem[]>([]);
   readonly activePoll = signal<PollItem | null>(null);
   readonly wordCloud = signal<{ word: string; count: number }[]>([]);
   readonly ratingSummary = signal<RatingSummary | null>(null);
+  readonly rankingSummary = signal<RankingSummary | null>(null);
   readonly leaderboard = signal<{ displayName: string; score: number; correctCount?: number }[]>([]);
   readonly errorBanner = signal<string | null>(null);
+  readonly roomBlockCode = signal<'PASSCODE_REQUIRED' | 'ROOM_FULL' | 'ROOM_LOCKED' | null>(null);
   readonly pollEndsAt = signal<number | null>(null);
   readonly stageLeaderboard = signal(false);
   readonly quizAutoState = signal<QuizAutoState>(DEFAULT_AUTO_STATE);
+  readonly floatingReactions = signal<StageReactionEvent[]>([]);
 
   constructor() {
     this.registerListeners();
@@ -118,7 +168,7 @@ export class ADSQuizMasterSocketService {
     this.errorBanner.set(message);
     setTimeout(() => {
       if (this.errorBanner() === message) this.errorBanner.set(null);
-    }, 5000);
+    }, 5500);
   }
 
   private registerListeners(): void {
@@ -146,10 +196,11 @@ export class ADSQuizMasterSocketService {
       }
     });
 
-    this.socket.on('poll:state', ({ poll, cloud, rating, endsAt }: {
+    this.socket.on('poll:state', ({ poll, cloud, rating, ranking, endsAt }: {
       poll: PollItem;
       cloud: { word: string; count: number }[] | null;
       rating: RatingSummary | null;
+      ranking: RankingSummary | null;
       endsAt?: number | null;
     }) => {
       this.polls.update((list) => list.map((p) => (p._id === poll._id ? poll : p)));
@@ -157,6 +208,24 @@ export class ADSQuizMasterSocketService {
       this.pollEndsAt.set(poll.status === 'active' ? (endsAt ?? null) : null);
       if (cloud) this.wordCloud.set(cloud);
       if (rating) this.ratingSummary.set(rating);
+      if (ranking) this.rankingSummary.set(ranking);
+    });
+
+    this.socket.on('event:settings', (ev: EventItem) => {
+      this.currentEvent.set(ev);
+      this.eventTitle.set(ev.title);
+    });
+
+    this.socket.on('room:occupancy', ({ count }: { count: number }) => {
+      this.liveParticipants.set(Number(count || 0));
+    });
+
+    this.socket.on('stage:reaction', ({ id, emoji }: { id: string; emoji: string }) => {
+      const leftPct = 10 + Math.floor(Math.random() * 80);
+      this.floatingReactions.update((list) => [...list.slice(-18), { id, emoji, leftPct }]);
+      setTimeout(() => {
+        this.floatingReactions.update((list) => list.filter((r) => r.id !== id));
+      }, 2600);
     });
 
     this.socket.on('stage:leaderboard', ({ show }: { show: boolean }) => {
@@ -175,6 +244,12 @@ export class ADSQuizMasterSocketService {
     this.socket.on('qa:error', ({ message }: { message: string }) => this.flashError(message));
     this.socket.on('poll:error', ({ message }: { message: string }) => this.flashError(message));
     this.socket.on('auth:error', ({ message }: { message: string }) => this.flashError(message));
+    this.socket.on('room:error', ({ code, message }: { code?: string; message: string }) => {
+      if (code === 'PASSCODE_REQUIRED' || code === 'ROOM_FULL' || code === 'ROOM_LOCKED') {
+        this.roomBlockCode.set(code);
+      }
+      this.flashError(message);
+    });
 
     this.socket.on('connect_error', (err) => {
       if (err.message === 'AUTH_INVALID_TOKEN') {
@@ -198,33 +273,100 @@ export class ADSQuizMasterSocketService {
     return firstValueFrom(this.http.get<EventItem[]>(`${this.apiUrl}/api/events`));
   }
 
-  createEvent(title: string, moderationEnabled: boolean): Promise<EventItem> {
+  createEvent(title: string, moderationEnabled: boolean, passcode = ''): Promise<EventItem> {
     return firstValueFrom(
-      this.http.post<EventItem>(`${this.apiUrl}/api/events`, { title, moderationEnabled })
+      this.http.post<EventItem>(`${this.apiUrl}/api/events`, { title, moderationEnabled, passcode })
     );
   }
 
-  async joinRoom(code: string, role: 'participant' | 'host' = 'participant'): Promise<void> {
-    const clean = code.trim().toUpperCase();
-    const data: any = await firstValueFrom(
-      this.http.get(`${this.apiUrl}/api/events/${clean}`)
+  async updateEventSettings(patch: Record<string, unknown>): Promise<EventItem> {
+    const updated = await firstValueFrom(
+      this.http.patch<EventItem>(`${this.apiUrl}/api/events/${this.joinCode()}/settings`, patch)
     );
+    this.currentEvent.set(updated);
+    return updated;
+  }
 
-    this.joinCode.set(clean);
-    this.eventTitle.set(data.event.title);
-    this.questions.set(data.questions);
-    this.polls.set(data.polls);
-    this.leaderboard.set(data.leaderboard);
-    this.wordCloud.set(data.activeCloud || []);
-    this.ratingSummary.set(data.activeRating || null);
-    this.pollEndsAt.set(data.activeEndsAt || null);
-    this.stageLeaderboard.set(Boolean(data.stageLeaderboard));
-    this.quizAutoState.set(data.quizAutoState || DEFAULT_AUTO_STATE);
+  listCoHosts(): Promise<{ id: string; email: string; createdAt: string }[]> {
+    return firstValueFrom(
+      this.http.get<{ id: string; email: string; createdAt: string }[]>(`${this.apiUrl}/api/events/${this.joinCode()}/cohosts`)
+    );
+  }
 
-    const live = data.polls.find((p: PollItem) => p._id === data.event.activePollId) || null;
-    this.activePoll.set(live);
+  inviteCoHost(email: string): Promise<{ id: string; email: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: string; email: string }>(`${this.apiUrl}/api/events/${this.joinCode()}/cohosts`, { email })
+    );
+  }
 
-    this.socket.emit('room:join', { joinCode: clean, role });
+  removeCoHost(cohostId: string): Promise<{ deleted: string }> {
+    return firstValueFrom(
+      this.http.delete<{ deleted: string }>(`${this.apiUrl}/api/events/${this.joinCode()}/cohosts/${cohostId}`)
+    );
+  }
+
+  async joinRoom(
+    code: string,
+    role: 'participant' | 'host' | 'present' = 'participant',
+    passcode = ''
+  ): Promise<void> {
+    const clean = code.trim().toUpperCase();
+    this.roomBlockCode.set(null);
+
+    const params: Record<string, string> = {};
+    if (role === 'participant') params['clientId'] = this.clientId;
+    if (passcode) params['passcode'] = passcode;
+
+    try {
+      const data: any = await firstValueFrom(
+        this.http.get(`${this.apiUrl}/api/events/${clean}`, { params })
+      );
+
+      this.joinCode.set(clean);
+      this.currentEvent.set(data.event);
+      this.eventTitle.set(data.event.title);
+      this.ownerPlan.set(data.ownerPlan || null);
+      this.liveParticipants.set(Number(data.liveParticipants || 0));
+      this.analytics.set(data.analytics || { uniqueParticipants: 0, totalVotes: 0, totalQuestions: 0 });
+      this.questions.set(data.questions || []);
+      this.polls.set(data.polls || []);
+      this.leaderboard.set(data.leaderboard || []);
+      this.wordCloud.set(data.activeCloud || []);
+      this.ratingSummary.set(data.activeRating || null);
+      this.rankingSummary.set(data.activeRanking || null);
+      this.pollEndsAt.set(data.activeEndsAt || null);
+      this.stageLeaderboard.set(Boolean(data.stageLeaderboard));
+      this.quizAutoState.set(data.quizAutoState || DEFAULT_AUTO_STATE);
+
+      const live = (data.polls || []).find((p: PollItem) => p._id === data.event.activePollId) || null;
+      this.activePoll.set(live);
+
+      this.socket.emit('room:join', {
+        joinCode: clean,
+        role,
+        clientId: this.clientId,
+        passcode
+      });
+    } catch (err: any) {
+      const errCode = err?.error?.code;
+      if (errCode === 'PASSCODE_REQUIRED' || errCode === 'ROOM_FULL' || errCode === 'ROOM_LOCKED') {
+        this.roomBlockCode.set(errCode);
+      }
+      if (err?.error?.eventTitle) {
+        this.eventTitle.set(err.error.eventTitle);
+      }
+      this.flashError(err?.error?.error || 'Could not join room.');
+      throw err;
+    }
+  }
+
+  sendReaction(emoji: string): void {
+    if (!this.joinCode()) return;
+    this.socket.emit('stage:reaction', {
+      joinCode: this.joinCode(),
+      emoji,
+      clientId: this.clientId
+    });
   }
 
   submitQuestion(text: string, authorName: string): void {
@@ -302,6 +444,7 @@ export class ADSQuizMasterSocketService {
     optionId?: string;
     textValue?: string;
     ratingValue?: number;
+    rankingOrder?: string[];
     displayName?: string;
     responseMs?: number;
   }): void {
@@ -312,7 +455,7 @@ export class ADSQuizMasterSocketService {
     });
   }
 
-  createPoll(pollBody: Partial<PollItem>): Promise<PollItem> {
+  createPoll(pollBody: Partial<PollItem> & { source?: 'manual' | 'csv' }): Promise<PollItem> {
     return firstValueFrom(
       this.http.post<PollItem>(`${this.apiUrl}/api/events/${this.joinCode()}/polls`, pollBody)
     );
@@ -330,27 +473,27 @@ export class ADSQuizMasterSocketService {
     );
   }
 
-  async downloadQaCsv(): Promise<void> {
+  private async triggerCsvDownload(path: string, filename: string): Promise<void> {
     const blob = await firstValueFrom(
-      this.http.get(`${this.apiUrl}/api/events/${this.joinCode()}/export/qa`, { responseType: 'blob' })
+      this.http.get(`${this.apiUrl}${path}`, { responseType: 'blob' })
     );
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${this.joinCode()}-qa.csv`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  async downloadScorecardCsv(): Promise<void> {
-    const blob = await firstValueFrom(
-      this.http.get(`${this.apiUrl}/api/events/${this.joinCode()}/export/scorecard`, { responseType: 'blob' })
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${this.joinCode()}-scorecard.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  downloadQaCsv(): Promise<void> {
+    return this.triggerCsvDownload(`/api/events/${this.joinCode()}/export/qa`, `${this.joinCode()}-qa.csv`);
+  }
+
+  downloadPollsCsv(): Promise<void> {
+    return this.triggerCsvDownload(`/api/events/${this.joinCode()}/export/polls`, `${this.joinCode()}-polls.csv`);
+  }
+
+  downloadScorecardCsv(): Promise<void> {
+    return this.triggerCsvDownload(`/api/events/${this.joinCode()}/export/scorecard`, `${this.joinCode()}-scorecard.csv`);
   }
 }

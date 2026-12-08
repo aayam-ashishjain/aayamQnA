@@ -1,8 +1,11 @@
 {
-  "name": "ADSQuizMaster-turso-server",
-  "version": "1.1.0",
-  "private": true,
+  "name": "aayamqna-server",
+  "version": "3.0.0",
+  "description": "ADSQuizMaster (aayamQnA) - Commercial Live Q&A, Polls & Auto-Quiz Server",
   "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
@@ -14,6 +17,8 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
+    "google-auth-library": "^9.14.2",
+    "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "socket.io": "^4.8.1"
   }

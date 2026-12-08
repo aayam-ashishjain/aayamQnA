@@ -1,0 +1,4 @@
+Question text ,Option1,Option2,Option3,Option4,Option5,CorrectOption,timer
+"Which HTTP status code means Not Found?",200,301,404,500,,3,20
+"Which cloud layer serves the Angular frontend?",Render,Cloudflare Pages,Oracle VM,AWS S3,Heroku,2,25
+"In Scrum, who owns and prioritizes the Product Backlog?",Scrum Master,Product Owner,Tech Lead,Stakeholders,,Product Owner,15
