@@ -718,8 +718,8 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
 
       hostId = crypto.randomUUID();
       await db.execute({
-        sql: 'INSERT INTO hosts (id, email, name, password_hash, google_sub, avatar_url, signup_ip) VALUES (?, ?, ?, NULL, ?, ?, ?)',
-        args: [hostId, email, name, googleSub, avatarUrl, signupIp]
+        sql: 'INSERT INTO hosts (id, email, name, password_hash, google_sub, avatar_url, signup_ip) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        args: [hostId, email, name, '', googleSub, avatarUrl, signupIp]
       });
     }
 
@@ -741,8 +741,11 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Google auth error:', err.message);
-    res.status(401).json({ error: 'Google Sign-In verification failed.' });
+    console.error('Google auth error:', err);
+    const isDbError = String(err?.code || '').includes('SQLITE') || String(err?.message || '').includes('SQLITE');
+    res.status(isDbError ? 500 : 401).json({
+      error: isDbError ? `Database error: ${err.message}` : 'Google Sign-In verification failed.'
+    });
   }
 });
 
