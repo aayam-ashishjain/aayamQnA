@@ -86,7 +86,8 @@ import { BrandFooterComponent } from './brand-footer.component';
                 <p class="empty-stage">No quiz scores recorded yet.</p>
               }
             </section>
-          } @else if (ADSQuizMaster.activePoll(); as poll) {
+          } @else {
+            @if (ADSQuizMaster.activePoll(); as poll) {
             <!-- ACTIVE POLL / QUIZ -->
             <section class="stage-card">
               <div class="poll-top">
@@ -163,7 +164,7 @@ import { BrandFooterComponent } from './brand-footer.component';
                         <strong>{{ item.points }} pts · Avg #{{ item.averageRank }}</strong>
                       </div>
                       <div class="bar-track">
-                        <div class="bar-fill" [style.width.%]="rankPct(item.points, rsum.items[0]?.points || 1)"></div>
+                        <div class="bar-fill" [style.width.%]="rankPct(item.points, rsum.items.length ? rsum.items[0].points : 1)"></div>
                       </div>
                     </div>
                   }
@@ -199,6 +200,7 @@ import { BrandFooterComponent } from './brand-footer.component';
                 }
               </div>
             </section>
+            }
           }
         </main>
 
