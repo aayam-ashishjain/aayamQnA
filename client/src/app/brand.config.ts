@@ -3,7 +3,5 @@ export const BRAND = {
   tagline: 'Live Q&A, Polls & Hands-Free Auto-Quiz',
   companyName: 'Aayam Design and Solutions',
   copyrightYear: 2026,
-  get copyrightLine(): string {
-    return `© ${this.copyrightYear} ${this.companyName}. All rights reserved.`;
-  }
+  copyrightLine: '© 2026 Aayam Design and Solutions. All rights reserved.'
 } as const;

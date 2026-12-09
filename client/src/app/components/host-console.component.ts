@@ -498,8 +498,7 @@ export class HostConsoleComponent implements OnInit {
     try {
       const options = (this.pollType === 'multiple_choice' || this.pollType === 'ranking')
         ? this.optionsText
-            .split(/?
-/)
+            .split(/\r?\n/)
             .map((s) => s.trim())
             .filter(Boolean)
             .map((text) => ({ _id: '', text, isCorrect: false, votes: 0 }))
