@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { PollItem, ADSQuizMasterSocketService } from '../services/ADSQuizMaster-socket.service';
+import { AiQuizGeneratorComponent } from './ai-quiz-generator.component';
 
 interface DraftOption {
   id: number;
@@ -203,7 +204,7 @@ function parseQuizCsv(
 @Component({
   selector: 'app-quiz-builder',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, AiQuizGeneratorComponent],
   template: `
     <div class="quiz-studio">
       <!-- Broadcast Auto-Quiz Deck -->
@@ -306,6 +307,9 @@ function parseQuizCsv(
           </div>
         }
       </div>
+
+      <!-- AI Quiz Question Generator -->
+      <app-ai-quiz-generator [quizName]="quizName"></app-ai-quiz-generator>
 
       <!-- Bulk CSV Upload Card -->
       <section class="csv-card">

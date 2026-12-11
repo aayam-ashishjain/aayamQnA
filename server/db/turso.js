@@ -145,6 +145,19 @@ async function initDb() {
       redeemed_by_host_id TEXT,
       redeemed_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS ai_generation_logs (
+      id TEXT PRIMARY KEY,
+      host_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      area TEXT NOT NULL,
+      difficulty TEXT NOT NULL,
+      audience_maturity TEXT NOT NULL,
+      intention TEXT NOT NULL,
+      question_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`
   ];
 
@@ -182,6 +195,7 @@ async function initDb() {
   await db.execute('CREATE INDEX IF NOT EXISTS idx_questions_event ON questions(event_id)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_polls_event ON polls(event_id)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_cohosts_email ON event_cohosts(email)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_ai_logs_host_date ON ai_generation_logs(host_id, created_at)');
 }
 
 function mapEvent(row) {

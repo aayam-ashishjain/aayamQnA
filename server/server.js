@@ -11,7 +11,8 @@ const { OAuth2Client } = require('google-auth-library');
 const { db, initDb, mapEvent, mapQuestion, mapPoll } = require('./db/turso');
 const { signHostToken, verifyHostToken, requireHost, optionalHost, requireAdmin } = require('./middleware/auth');
 const { checkQaRateLimit, checkReactionRateLimit, containsProfanityOrSpam } = require('./middleware/qaRateLimit');
-const { getHostEntitlement, grantPlanToHost, getPublicCatalog } = require('./services/plans');
+const { getHostEntitlement, grantPlanToHost, getPublicCatalog, getHostAiUsageToday } = require('./services/plans');
+const { isAiConfigured, getConfiguredProviders, generateQuizWithAi } = require('./services/aiQuizGenerator');
 const {
   isRazorpayConfigured,
   createRazorpayOrder,
@@ -89,6 +90,14 @@ const billingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many billing requests. Try again shortly.' }
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Slow down—too many AI generation requests. Try again in a minute.' }
 });
 
 const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -554,13 +563,14 @@ async function finishQuizRun(run) {
 // ============================================================================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'StagePulse', copyright: 'Aayam Design and Solutions', version: '4.0.1', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'StagePulse', copyright: 'Aayam Design and Solutions', version: '4.1.0', timestamp: new Date().toISOString() });
 });
 
 app.get('/api/auth/config', (_req, res) => {
   res.json({
     googleClientId,
     razorpayEnabled: isRazorpayConfigured(),
+    aiEnabled: isAiConfigured(),
     plans: getPublicCatalog()
   });
 });
@@ -741,7 +751,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('[v4.0.1] Google auth error:', err);
+    console.error('[v4.1.0] Google auth error:', err);
     const isDbError = String(err?.code || '').includes('SQLITE') || String(err?.message || '').includes('SQLITE');
     res.status(isDbError ? 500 : 401).json({
       error: isDbError ? `Database error: ${err.message}` : 'Google Sign-In verification failed.'
@@ -1244,7 +1254,19 @@ app.get('/api/events/:code', optionalHost, async (req, res) => {
     event: mapEvent(eventRow),
     isOwner: isVerifiedManager,
     accessRole: access.role,
-    ownerPlan: ownerEnt ? { tier: ownerEnt.tier, label: ownerEnt.plan.label, maxParticipants, features: ownerEnt.plan.features, maxPollsPerEvent: ownerEnt.plan.maxPollsPerEvent } : null,
+    ownerPlan: ownerEnt ? { tier: ownerEnt.tier, label: ownerEnt.plan.label, maxParticipants, features: ownerEnt.plan.features, maxPollsPerEvent: ownerEnt.plan.maxPollsPerEvent, aiGenerationsPerDay: ownerEnt.plan.aiGenerationsPerDay, maxAiQuestionsPerCall: ownerEnt.plan.maxAiQuestionsPerCall } : null,
+    aiStatus: isVerifiedManager && ownerEnt ? await (async () => {
+      const usedToday = await getHostAiUsageToday(req.hostUser.sub);
+      const dailyLimit = ownerEnt.plan.aiGenerationsPerDay || 2;
+      return {
+        enabled: isAiConfigured(),
+        providers: getConfiguredProviders(),
+        usedToday,
+        dailyLimit,
+        remainingToday: Math.max(0, dailyLimit - usedToday),
+        maxQuestionsPerCall: ownerEnt.plan.maxAiQuestionsPerCall || 3
+      };
+    })() : null,
     liveParticipants: getLiveParticipantCount(String(eventRow.id)),
     analytics: {
       uniqueParticipants: Number(statRow.unique_participants || 0),
@@ -1359,6 +1381,85 @@ app.delete('/api/events/:code/polls/:pollId', requireHost, async (req, res) => {
 
   io.to(eventRow.join_code).emit('poll:deleted', { pollId });
   res.json({ deleted: pollId });
+});
+
+app.post('/api/events/:code/quiz/ai-generate', requireHost, aiLimiter, async (req, res) => {
+  const eventRow = await getEventByCode(req.params.code);
+  if (!eventRow) return res.status(404).json({ error: 'Room not found' });
+
+  const access = await canManageEvent(eventRow, req.hostUser);
+  if (!access.allowed) {
+    return res.status(403).json({ error: 'Only the event host or co-host can generate AI questions.' });
+  }
+
+  const ownerEnt = await getHostEntitlement(String(eventRow.host_id));
+  if (!ownerEnt || ownerEnt.isSuspended) {
+    return res.status(403).json({ error: 'Account inactive or suspended.' });
+  }
+
+  const dailyLimit = ownerEnt.plan.aiGenerationsPerDay || 2;
+  const maxPerCall = ownerEnt.plan.maxAiQuestionsPerCall || 3;
+  const usedToday = await getHostAiUsageToday(req.hostUser.sub);
+
+  if (usedToday >= dailyLimit) {
+    return res.status(402).json({
+      code: 'PLAN_LIMIT_REACHED',
+      error: `Daily AI generation limit reached (${usedToday}/${dailyLimit} on ${ownerEnt.plan.label}). Upgrade your plan for higher daily AI quota.`
+    });
+  }
+
+  const requestedCount = Math.max(1, Math.floor(Number(req.body?.count) || Math.min(5, maxPerCall)));
+  const clampedCount = Math.min(requestedCount, maxPerCall);
+
+  try {
+    const result = await generateQuizWithAi({
+      area: req.body?.area,
+      difficulty: req.body?.difficulty,
+      audienceMaturity: req.body?.audienceMaturity,
+      intention: req.body?.intention,
+      count: clampedCount,
+      optionCount: req.body?.optionCount,
+      timerSeconds: req.body?.timerSeconds,
+      language: req.body?.language,
+      contextNotes: req.body?.contextNotes
+    });
+
+    await db.execute({
+      sql: `INSERT INTO ai_generation_logs (
+              id, host_id, event_id, provider, model, area, difficulty, audience_maturity, intention, question_count
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        crypto.randomUUID(),
+        req.hostUser.sub,
+        String(eventRow.id),
+        result.provider,
+        result.model,
+        result.area,
+        result.difficulty,
+        result.audienceMaturity,
+        result.intention,
+        result.questions.length
+      ]
+    });
+
+    const nextUsed = usedToday + 1;
+    res.json({
+      provider: result.provider,
+      model: result.model,
+      questions: result.questions,
+      aiStatus: {
+        enabled: true,
+        providers: getConfiguredProviders(),
+        usedToday: nextUsed,
+        dailyLimit,
+        remainingToday: Math.max(0, dailyLimit - nextUsed),
+        maxQuestionsPerCall: maxPerCall
+      }
+    });
+  } catch (err) {
+    console.error('AI quiz generation error:', err.message);
+    res.status(err.statusCode || 500).json({ error: err.message || 'AI question generation failed.' });
+  }
 });
 
 app.post('/api/events/:code/quiz/reset', requireHost, async (req, res) => {

@@ -10,6 +10,8 @@ const PLANS = {
     maxActiveEvents: 2,
     maxPollsPerEvent: 3,
     maxCoHosts: 0,
+    aiGenerationsPerDay: 2,
+    maxAiQuestionsPerCall: 3,
     features: {
       moderation: false,
       autoQuiz: false,
@@ -30,6 +32,8 @@ const PLANS = {
     maxActiveEvents: 3,
     maxPollsPerEvent: 100,
     maxCoHosts: 2,
+    aiGenerationsPerDay: 25,
+    maxAiQuestionsPerCall: 15,
     features: {
       moderation: true,
       autoQuiz: true,
@@ -50,6 +54,8 @@ const PLANS = {
     maxActiveEvents: 25,
     maxPollsPerEvent: 150,
     maxCoHosts: 3,
+    aiGenerationsPerDay: 50,
+    maxAiQuestionsPerCall: 15,
     features: {
       moderation: true,
       autoQuiz: true,
@@ -70,6 +76,8 @@ const PLANS = {
     maxActiveEvents: 100,
     maxPollsPerEvent: 200,
     maxCoHosts: 5,
+    aiGenerationsPerDay: 100,
+    maxAiQuestionsPerCall: 15,
     features: {
       moderation: true,
       autoQuiz: true,
@@ -90,6 +98,8 @@ const PLANS = {
     maxActiveEvents: 500,
     maxPollsPerEvent: 500,
     maxCoHosts: 10,
+    aiGenerationsPerDay: 250,
+    maxAiQuestionsPerCall: 20,
     features: {
       moderation: true,
       autoQuiz: true,
@@ -215,13 +225,24 @@ function getPublicCatalog() {
     maxActiveEvents: p.maxActiveEvents,
     maxPollsPerEvent: p.maxPollsPerEvent,
     maxCoHosts: p.maxCoHosts,
+    aiGenerationsPerDay: p.aiGenerationsPerDay,
+    maxAiQuestionsPerCall: p.maxAiQuestionsPerCall,
     features: p.features
   }));
+}
+
+async function getHostAiUsageToday(hostId) {
+  const res = await db.execute({
+    sql: `SELECT COUNT(*) AS cnt FROM ai_generation_logs WHERE host_id = ? AND created_at >= datetime('now', 'start of day')`,
+    args: [hostId]
+  });
+  return Number(res.rows[0]?.cnt || 0);
 }
 
 module.exports = {
   PLANS,
   getHostEntitlement,
   grantPlanToHost,
-  getPublicCatalog
+  getPublicCatalog,
+  getHostAiUsageToday
 };

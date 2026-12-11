@@ -88,6 +88,8 @@ export interface OwnerPlanSnapshot {
   label: string;
   maxParticipants: number;
   maxPollsPerEvent: number;
+  aiGenerationsPerDay?: number;
+  maxAiQuestionsPerCall?: number;
   features: PlanFeatures;
 }
 
@@ -95,6 +97,42 @@ export interface RoomAnalytics {
   uniqueParticipants: number;
   totalVotes: number;
   totalQuestions: number;
+}
+
+export interface AiQuizStatus {
+  enabled: boolean;
+  providers: string[];
+  usedToday: number;
+  dailyLimit: number;
+  remainingToday: number;
+  maxQuestionsPerCall: number;
+}
+
+export interface AiGenerateRequest {
+  area: string;
+  difficulty: string;
+  audienceMaturity: string;
+  intention: string;
+  count: number;
+  optionCount: number;
+  timerSeconds: number;
+  language: string;
+  contextNotes?: string;
+}
+
+export interface AiGeneratedQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  timerSeconds: number;
+  explanation: string;
+}
+
+export interface AiGenerateResponse {
+  provider: string;
+  model: string;
+  questions: AiGeneratedQuestion[];
+  aiStatus: AiQuizStatus;
 }
 
 export interface StageReactionEvent {
@@ -130,6 +168,7 @@ export class ADSQuizMasterSocketService {
   readonly eventTitle = signal('');
   readonly joinCode = signal('');
   readonly ownerPlan = signal<OwnerPlanSnapshot | null>(null);
+  readonly aiStatus = signal<AiQuizStatus | null>(null);
   readonly liveParticipants = signal(0);
   readonly analytics = signal<RoomAnalytics>({ uniqueParticipants: 0, totalVotes: 0, totalQuestions: 0 });
   readonly questions = signal<QuestionItem[]>([]);
@@ -326,6 +365,7 @@ export class ADSQuizMasterSocketService {
       this.currentEvent.set(data.event);
       this.eventTitle.set(data.event.title);
       this.ownerPlan.set(data.ownerPlan || null);
+      this.aiStatus.set(data.aiStatus || null);
       this.liveParticipants.set(Number(data.liveParticipants || 0));
       this.analytics.set(data.analytics || { uniqueParticipants: 0, totalVotes: 0, totalQuestions: 0 });
       this.questions.set(data.questions || []);
@@ -455,7 +495,20 @@ export class ADSQuizMasterSocketService {
     });
   }
 
-  createPoll(pollBody: Partial<PollItem> & { source?: 'manual' | 'csv' }): Promise<PollItem> {
+  async generateAiQuiz(req: AiGenerateRequest): Promise<AiGenerateResponse> {
+    const res = await firstValueFrom(
+      this.http.post<AiGenerateResponse>(
+        `${this.apiUrl}/api/events/${this.joinCode()}/quiz/ai-generate`,
+        req
+      )
+    );
+    if (res.aiStatus) {
+      this.aiStatus.set(res.aiStatus);
+    }
+    return res;
+  }
+
+  createPoll(pollBody: Partial<PollItem> & { source?: 'manual' | 'csv' | 'ai' }): Promise<PollItem> {
     return firstValueFrom(
       this.http.post<PollItem>(`${this.apiUrl}/api/events/${this.joinCode()}/polls`, pollBody)
     );
